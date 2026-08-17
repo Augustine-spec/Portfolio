@@ -416,7 +416,7 @@ function App() {
                     <div className="timeline-item left">
                         <div className="timeline-dot"></div>
                         <div className="timeline-content glass-card">
-                            <h3 className="timeline-date">2021 – PRESENT</h3>
+                            <h3 className="timeline-date">2023 – PRESENT</h3>
                             <h4 className="timeline-role">Integrated MCA</h4>
                             <p className="timeline-org">Amal Jyothi College of Engineering</p>
                             <p className="timeline-text">Building foundations in software development, databases, data structures, web technologies, and modern computing.</p>
@@ -450,7 +450,7 @@ function App() {
             {/* CERTIFICATIONS SECTION */}
             <section id="certifications" className="certifications-section">
                 <h2 className="section-title" style={{ marginBottom: '0.5rem', textAlign: 'center' }}>
-                    CREDENTIAL <span className="highlight" style={{ color: 'var(--accent-cyan)' }}>DIRECTORY.</span>
+                    MY <span className="highlight" style={{ color: 'var(--accent-cyan)' }}>CERTIFICATIONS.</span>
                 </h2>
                 <p style={{ textAlign: 'center', color: 'var(--text-secondary)', marginBottom: '3rem', fontSize: '1.1rem', letterSpacing: '0.5px' }}>
                     A secure showcase of my professional certifications and academic awards.
