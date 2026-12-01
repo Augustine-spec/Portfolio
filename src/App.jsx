@@ -13,6 +13,7 @@ function App() {
         { id: 5, permissions: '-rwxrwxr--', owner: 'augustine', year: '2025', title: 'Directors_Honours_Award_SGPA_8.91.cert', issuer: 'Amal Jyothi College', link: 'https://www.linkedin.com/posts/augustine-joyal-jose_directors-honours-award-activity-7295608663858139136-BvSL?utm_source=share&utm_medium=member_desktop&rcm=ACoAAEu8vOMBbs4pJZQ59RGlGZVmM9CfxzuUSvM' },
         { id: 6, permissions: '-rwxrwxr--', owner: 'augustine', year: '2025', title: 'Principals_Honours_List_S4.cert', issuer: 'Amal Jyothi College', link: 'https://www.linkedin.com/posts/augustine-joyal-jose_im-happy-to-share-that-ive-obtained-a-new-activity-7367542487034261504-HYNK?utm_source=share&utm_medium=member_desktop&rcm=ACoAAEu8vOMBbs4pJZQ59RGlGZVmM9CfxzuUSvM' },
         { id: 7, permissions: '-rwxrwxr--', owner: 'augustine', year: '2024', title: 'Directors_Honours_List_S2.cert', issuer: 'Amal Jyothi College', link: 'https://www.linkedin.com/posts/augustine-joyal-jose_im-happy-to-share-that-ive-obtained-a-new-activity-7259456289427148800-SYKh?utm_source=share&utm_medium=member_desktop&rcm=ACoAAEu8vOMBbs4pJZQ59RGlGZVmM9CfxzuUSvM' },
+        { id: 43, permissions: '-rwxrwxr--', owner: 'augustine', year: '2026', title: 'Cloud_Computing_Elite_Silver.cert', issuer: 'NPTEL (IIT Kharagpur)', link: '/nptel-cloud-computing.jpg' },
         { id: 8, permissions: '-rw-r--r--', owner: 'augustine', year: '2026', title: 'Oracle_Cloud_Deployment_Bootcamp.cert', issuer: 'Oracle', link: 'https://www.linkedin.com/posts/augustine-joyal-jose_oracle-activity-7441119032763731968-1L8s?utm_source=share&utm_medium=member_desktop&rcm=ACoAAEu8vOMBbs4pJZQ59RGlGZVmM9CfxzuUSvM' },
         { id: 9, permissions: '-rw-r--r--', owner: 'augustine', year: '2025', title: 'Google_Cloud_Foundations_Networking.cert', issuer: 'Google Cloud', link: 'https://www.linkedin.com/posts/augustine-joyal-jose_google-cloud-computing-foundations-networking-activity-7344715210479333376-w3Hr?utm_source=share&utm_medium=member_desktop&rcm=ACoAAEu8vOMBbs4pJZQ59RGlGZVmM9CfxzuUSvM' },
         { id: 10, permissions: '-rw-r--r--', owner: 'augustine', year: '2025', title: 'Google_Cloud_Foundations_Infrastructure.cert', issuer: 'Google Cloud', link: 'https://www.linkedin.com/posts/augustine-joyal-jose_google-cloud-computing-foundations-infrastructure-activity-7344606906516168704-IXQ-?utm_source=share&utm_medium=member_desktop&rcm=ACoAAEu8vOMBbs4pJZQ59RGlGZVmM9CfxzuUSvM' },
@@ -490,9 +491,17 @@ function App() {
                                             <td style={{ color: 'var(--text-secondary)' }}>[{cert.issuer}]</td>
                                             <td style={{ color: 'var(--accent-cyan)', fontWeight: 'bold' }}>{cert.title}</td>
                                             <td className="cert-action-cell">
-                                                <a href={cert.link} target="_blank" rel="noopener noreferrer" className="hover-verify-link" title="Verify on LinkedIn">
-                                                    in
-                                                </a>
+                                                {cert.link && (
+                                                    <a
+                                                        href={cert.link}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="hover-verify-link"
+                                                        title={cert.link.includes('linkedin.com') || cert.link.includes('lnkd.in') ? 'Verify on LinkedIn' : 'View Certificate'}
+                                                    >
+                                                        {cert.link.includes('linkedin.com') || cert.link.includes('lnkd.in') ? 'in' : '↗'}
+                                                    </a>
+                                                )}
                                             </td>
                                         </tr>
                                     ))}
