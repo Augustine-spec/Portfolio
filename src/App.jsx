@@ -400,6 +400,23 @@ function App() {
                             </div>
                         </div>
 
+                        {/* Project 4: LT Gym & Fitness */}
+                        <div className="project-card-h">
+                            <div className="project-image-container purple-glow">
+                                <img src="/lt-gym.jpg" alt="LT Gym & Fitness UI" style={{ width: '100%', height: '100%', objectFit: 'cover', zIndex: 1, position: 'relative' }} />
+                            </div>
+                            <div className="project-info">
+                                <h3 className="project-title">LT Gym & Fitness</h3>
+                                <p className="project-subtitle purple-text">Internal Gym Management System</p>
+                                <p className="project-desc">Engineered an internal gym management system to streamline member onboarding, fee tracking, and daily attendance validation. Built a responsive multi-step workflow backed by PHP APIs and a MySQL database.</p>
+                                <div className="project-tech">
+                                    <span className="tech-pill">React.js</span>
+                                    <span className="tech-pill">PHP</span>
+                                    <span className="tech-pill">MySQL</span>
+                                </div>
+                            </div>
+                        </div>
+
                     </div>
                 </div>
             </section>

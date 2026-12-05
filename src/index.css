@@ -1643,7 +1643,7 @@ body {
 
 /* HORIZONTAL PROJECTS SECTION */
 .projects-horizontal-section {
-    height: 350vh;
+    height: 420vh;
     position: relative;
     background-color: var(--bg-main);
 }
