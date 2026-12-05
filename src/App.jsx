@@ -417,6 +417,22 @@ function App() {
                             </div>
                         </div>
 
+                        {/* Project 5: Traffic Signal Simulation System */}
+                        <div className="project-card-h">
+                            <div className="project-image-container cyan-glow">
+                                <img src="/traffic-signal.jpg" alt="Traffic Signal Simulation System UI" style={{ width: '100%', height: '100%', objectFit: 'cover', zIndex: 1, position: 'relative' }} />
+                            </div>
+                            <div className="project-info">
+                                <h3 className="project-title">Traffic Signal Simulation System</h3>
+                                <p className="project-subtitle cyan-text">Java AWT Desktop Application</p>
+                                <p className="project-desc">Developed a standalone desktop application simulating a three-phase traffic intersection controller. Features a vertical Red-Yellow-Green signal, digital countdown timer, and live STOP, WAIT, and GO driver directives.</p>
+                                <div className="project-tech">
+                                    <span className="tech-pill">Java SE</span>
+                                    <span className="tech-pill">Java AWT</span>
+                                </div>
+                            </div>
+                        </div>
+
                     </div>
                 </div>
             </section>
