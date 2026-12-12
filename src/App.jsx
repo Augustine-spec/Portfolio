@@ -6,7 +6,7 @@ function App() {
     const projectsContainerRef = useRef(null);
     const projectsTrackRef = useRef(null);
     const [isGateOpen, setIsGateOpen] = useState(false);
-    const [isVaultUnlocked, setIsVaultUnlocked] = useState(() => sessionStorage.getItem('ps_vault_unlocked') === '1');
+    const [isVaultUnlocked, setIsVaultUnlocked] = useState(false);
     const [showPersonalSpace, setShowPersonalSpace] = useState(false);
 
     const certData = [
@@ -83,15 +83,12 @@ function App() {
     }, [showPersonalSpace]);
 
     const handleOpenPersonalSpace = () => {
-        if (isVaultUnlocked) {
-            setShowPersonalSpace(true);
-        } else {
-            setIsGateOpen(true);
-        }
+        setIsVaultUnlocked(false);
+        setShowPersonalSpace(false);
+        setIsGateOpen(true);
     };
 
     const handleVaultAuthenticated = () => {
-        sessionStorage.setItem('ps_vault_unlocked', '1');
         setIsVaultUnlocked(true);
         setIsGateOpen(false);
         setShowPersonalSpace(true);
@@ -110,7 +107,7 @@ function App() {
     if (showPersonalSpace && isVaultUnlocked) {
         return (
             <PersonalSpaceView
-                onBack={() => setShowPersonalSpace(false)}
+                onBack={handleLockVault}
                 onLock={handleLockVault}
             />
         );
