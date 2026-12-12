@@ -202,23 +202,174 @@ export function PersonalSpaceGateModal({ isOpen, onClose, onAuthenticated }) {
 
 const MODULES = [
     { id: 'overview', label: 'Overview', cmd: '~/hub', accent: 'cyan', desc: 'Command center & private workspace stats' },
-    { id: 'finance', label: 'Financial Tracker', cmd: '~/finance', accent: 'cyan', desc: 'Income, expenses, categories & balance ledger' },
+    { id: 'finance', label: 'Financial Tracker', cmd: '~/finance', accent: 'cyan', desc: 'Money distributions (Accounts & Expenses) + Income/Expense ledger' },
     { id: 'gallery', label: 'Gallery', cmd: '~/gallery', accent: 'purple', desc: 'Private visual archive & personal snapshots' },
     { id: 'notes', label: 'Private Notes', cmd: '~/notes', accent: 'cyan', desc: 'Encrypted-feel journal, thoughts & quick memos' },
     { id: 'goals', label: 'Goals & Habits', cmd: '~/goals', accent: 'purple', desc: 'Personal milestones, focus targets & progress' },
     { id: 'bookmarks', label: 'Vault Links', cmd: '~/links', accent: 'cyan', desc: 'Personal bookmarks & private quick-launch nodes' },
 ];
 
+function DistributionPanel({
+    title,
+    subtitle,
+    tag,
+    accent,
+    totalLabel,
+    namePlaceholder,
+    emptyMessage,
+    items,
+    onAdd,
+    onUpdate,
+    onDelete,
+    comparisonTotal,
+}) {
+    const [name, setName] = useState('');
+    const [amount, setAmount] = useState('');
+    const [editingId, setEditingId] = useState(null);
+    const [editName, setEditName] = useState('');
+    const [editAmount, setEditAmount] = useState('');
+
+    const total = items.reduce((sum, item) => sum + item.amount, 0);
+
+    const handleSubmit = (e) => {
+        e.preventDefault();
+        const parsed = parseFloat(amount);
+        if (!name.trim() || Number.isNaN(parsed) || parsed < 0) return;
+        onAdd(name.trim(), parsed);
+        setName('');
+        setAmount('');
+    };
+
+    const startEdit = (item) => {
+        setEditingId(item.id);
+        setEditName(item.name);
+        setEditAmount(String(item.amount));
+    };
+
+    const saveEdit = (id) => {
+        const parsed = parseFloat(editAmount);
+        if (!editName.trim() || Number.isNaN(parsed) || parsed < 0) return;
+        onUpdate(id, editName.trim(), parsed);
+        setEditingId(null);
+    };
+
+    return (
+        <div className={`glass-card ps-dist-panel ${accent === 'purple' ? 'purple-border' : 'cyan-border'}`}>
+            <div className="ps-dist-header">
+                <div>
+                    <span className={`ps-dist-tag ${accent}`}>{tag}</span>
+                    <h3 className="ps-dist-title">{title}</h3>
+                    <p className="ps-dist-subtitle">{subtitle}</p>
+                </div>
+                <div className="ps-dist-total-box">
+                    <span className="ps-stat-label">{totalLabel}</span>
+                    <span className={`ps-dist-total ${accent}`}>₹{total.toLocaleString('en-IN')}</span>
+                </div>
+            </div>
+
+            <form onSubmit={handleSubmit} className="ps-inline-form ps-dist-form">
+                <input
+                    type="text"
+                    placeholder={namePlaceholder}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="ps-field"
+                />
+                <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    placeholder="Amount (₹)"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    className="ps-field ps-field-sm"
+                />
+                <button type="submit" className="btn-primary">+ ADD</button>
+            </form>
+
+            {items.length === 0 ? (
+                <p className="ps-empty-state ps-empty-compact">{emptyMessage}</p>
+            ) : (
+                <div className="ps-dist-list">
+                    {items.map((item) => {
+                        const pct = total > 0 ? Math.round((item.amount / total) * 100) : 0;
+                        const isEditing = editingId === item.id;
+
+                        return (
+                            <div key={item.id} className="ps-dist-item">
+                                {isEditing ? (
+                                    <div className="ps-dist-edit-row">
+                                        <input
+                                            type="text"
+                                            value={editName}
+                                            onChange={(e) => setEditName(e.target.value)}
+                                            className="ps-field"
+                                        />
+                                        <input
+                                            type="number"
+                                            step="0.01"
+                                            min="0"
+                                            value={editAmount}
+                                            onChange={(e) => setEditAmount(e.target.value)}
+                                            className="ps-field ps-field-sm"
+                                        />
+                                        <button type="button" className="ps-chip active" onClick={() => saveEdit(item.id)}>SAVE</button>
+                                        <button type="button" className="ps-chip" onClick={() => setEditingId(null)}>CANCEL</button>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <div className="ps-dist-row-top">
+                                            <span className="ps-dist-name">{item.name}</span>
+                                            <div className="ps-dist-row-right">
+                                                <span className="ps-dist-pct">{pct}%</span>
+                                                <span className={`ps-dist-amt ${accent}`}>₹{item.amount.toLocaleString('en-IN')}</span>
+                                                <button type="button" className="ps-chip" onClick={() => startEdit(item)} title="Edit">EDIT</button>
+                                                <button type="button" className="ps-del-btn" onClick={() => onDelete(item.id)} title="Delete">×</button>
+                                            </div>
+                                        </div>
+                                        <div className="ps-dist-bar-track">
+                                            <div
+                                                className={`ps-dist-bar-fill ${accent}`}
+                                                style={{ width: `${pct}%` }}
+                                            ></div>
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+
+            {typeof comparisonTotal === 'number' && (
+                <div className="ps-dist-footer-note">
+                    <span>Remaining after allocation (Holdings − Allocated):</span>
+                    <strong style={{ color: comparisonTotal - total >= 0 ? '#10b981' : '#f87171' }}>
+                        {comparisonTotal - total >= 0 ? '' : '-'}₹{Math.abs(comparisonTotal - total).toLocaleString('en-IN')}
+                    </strong>
+                </div>
+            )}
+        </div>
+    );
+}
+
 export function PersonalSpaceView({ onBack, onLock }) {
     const [activeModule, setActiveModule] = useState('overview');
 
-    // Financial Tracker state
+    // Financial Tracker state: two Money Distributions + Income/Expense Ledger
+    const [holdingsDist, setHoldingsDist] = useState(() => loadStoredList('ps_dist_holdings_v1'));
+    const [expenseDist, setExpenseDist] = useState(() => loadStoredList('ps_dist_expenses_v1'));
     const [transactions, setTransactions] = useState(() => loadStoredList('ps_finance_v1'));
     const [txDesc, setTxDesc] = useState('');
     const [txAmount, setTxAmount] = useState('');
     const [txType, setTxType] = useState('expense');
-    const [txCategory, setTxCategory] = useState('General');
+    const [txCategory, setTxCategory] = useState('');
     const [txFilter, setTxFilter] = useState('all');
+    const [editingTxId, setEditingTxId] = useState(null);
+    const [editTxDesc, setEditTxDesc] = useState('');
+    const [editTxAmount, setEditTxAmount] = useState('');
+    const [editTxType, setEditTxType] = useState('expense');
+    const [editTxCategory, setEditTxCategory] = useState('');
 
     // Gallery state
     const [photos, setPhotos] = useState(() => loadStoredList('ps_gallery_v1'));
@@ -246,9 +397,47 @@ export function PersonalSpaceView({ onBack, onLock }) {
 
     useEffect(() => { window.scrollTo(0, 0); }, [activeModule]);
 
+    const totalHoldings = holdingsDist.reduce((acc, item) => acc + item.amount, 0);
+    const totalAllocated = expenseDist.reduce((acc, item) => acc + item.amount, 0);
     const totalIncome = transactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0);
     const totalExpense = transactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0);
     const netBalance = totalIncome - totalExpense;
+
+    const addHolding = (name, amount) => {
+        const next = [...holdingsDist, { id: Date.now(), name, amount }];
+        setHoldingsDist(next);
+        saveStoredList('ps_dist_holdings_v1', next);
+    };
+
+    const updateHolding = (id, name, amount) => {
+        const next = holdingsDist.map(item => item.id === id ? { ...item, name, amount } : item);
+        setHoldingsDist(next);
+        saveStoredList('ps_dist_holdings_v1', next);
+    };
+
+    const deleteHolding = (id) => {
+        const next = holdingsDist.filter(item => item.id !== id);
+        setHoldingsDist(next);
+        saveStoredList('ps_dist_holdings_v1', next);
+    };
+
+    const addExpenseDist = (name, amount) => {
+        const next = [...expenseDist, { id: Date.now(), name, amount }];
+        setExpenseDist(next);
+        saveStoredList('ps_dist_expenses_v1', next);
+    };
+
+    const updateExpenseDist = (id, name, amount) => {
+        const next = expenseDist.map(item => item.id === id ? { ...item, name, amount } : item);
+        setExpenseDist(next);
+        saveStoredList('ps_dist_expenses_v1', next);
+    };
+
+    const deleteExpenseDist = (id) => {
+        const next = expenseDist.filter(item => item.id !== id);
+        setExpenseDist(next);
+        saveStoredList('ps_dist_expenses_v1', next);
+    };
 
     const addTransaction = (e) => {
         e.preventDefault();
@@ -259,13 +448,35 @@ export function PersonalSpaceView({ onBack, onLock }) {
             desc: txDesc.trim(),
             amount: parsed,
             type: txType,
-            category: txCategory,
+            category: txCategory.trim() || 'General',
             date: new Date().toISOString().slice(0, 10),
         }, ...transactions];
         setTransactions(next);
         saveStoredList('ps_finance_v1', next);
         setTxDesc('');
         setTxAmount('');
+        setTxCategory('');
+    };
+
+    const startEditTransaction = (tx) => {
+        setEditingTxId(tx.id);
+        setEditTxDesc(tx.desc);
+        setEditTxAmount(String(tx.amount));
+        setEditTxType(tx.type);
+        setEditTxCategory(tx.category);
+    };
+
+    const saveEditTransaction = (id) => {
+        const parsed = parseFloat(editTxAmount);
+        if (!editTxDesc.trim() || Number.isNaN(parsed) || parsed <= 0) return;
+        const next = transactions.map(t => (
+            t.id === id
+                ? { ...t, desc: editTxDesc.trim(), amount: parsed, type: editTxType, category: editTxCategory.trim() || 'General' }
+                : t
+        ));
+        setTransactions(next);
+        saveStoredList('ps_finance_v1', next);
+        setEditingTxId(null);
     };
 
     const deleteTransaction = (id) => {
@@ -451,9 +662,9 @@ export function PersonalSpaceView({ onBack, onLock }) {
                     <section className="ps-overview-section">
                         <div className="ps-stats-row">
                             <div className="glass-card ps-stat-card">
-                                <span className="ps-stat-label">NET BALANCE</span>
-                                <span className="ps-stat-value cyan">₹{netBalance.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
-                                <span className="ps-stat-meta">{transactions.length} ledger entries</span>
+                                <span className="ps-stat-label">TOTAL HOLDINGS</span>
+                                <span className="ps-stat-value cyan">₹{totalHoldings.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                                <span className="ps-stat-meta">{holdingsDist.length} accounts/cash • ₹{totalAllocated.toLocaleString('en-IN')} allocated</span>
                             </div>
                             <div className="glass-card ps-stat-card">
                                 <span className="ps-stat-label">GALLERY ARCHIVE</span>
@@ -499,28 +710,73 @@ export function PersonalSpaceView({ onBack, onLock }) {
                                 <span className="dot yellow"></span>
                                 <span className="dot green"></span>
                             </div>
-                            <div className="terminal-title">augustine@vault: ~/finance — tracker</div>
+                            <div className="terminal-title">augustine@vault: ~/finance — distributions &amp; ledger</div>
                         </div>
                         <div className="terminal-body ps-module-body">
                             <div className="ps-stats-row">
                                 <div className="glass-card ps-stat-card">
-                                    <span className="ps-stat-label">INCOME</span>
+                                    <span className="ps-stat-label">DIST 1 // TOTAL HOLDINGS</span>
+                                    <span className="ps-stat-value cyan">₹{totalHoldings.toLocaleString('en-IN')}</span>
+                                    <span className="ps-stat-meta">{holdingsDist.length} money sources</span>
+                                </div>
+                                <div className="glass-card ps-stat-card">
+                                    <span className="ps-stat-label">DIST 2 // EXPENSE SPLIT</span>
+                                    <span className="ps-stat-value purple">₹{totalAllocated.toLocaleString('en-IN')}</span>
+                                    <span className="ps-stat-meta">{expenseDist.length} divided categories</span>
+                                </div>
+                                <div className="glass-card ps-stat-card">
+                                    <span className="ps-stat-label">LEDGER INCOME</span>
                                     <span className="ps-stat-value green">+₹{totalIncome.toLocaleString('en-IN')}</span>
                                 </div>
                                 <div className="glass-card ps-stat-card">
-                                    <span className="ps-stat-label">EXPENSES</span>
+                                    <span className="ps-stat-label">LEDGER EXPENSES</span>
                                     <span className="ps-stat-value red">-₹{totalExpense.toLocaleString('en-IN')}</span>
                                 </div>
                                 <div className="glass-card ps-stat-card">
-                                    <span className="ps-stat-label">BALANCE</span>
+                                    <span className="ps-stat-label">NET LEDGER</span>
                                     <span className="ps-stat-value cyan">₹{netBalance.toLocaleString('en-IN')}</span>
                                 </div>
+                            </div>
+
+                            <div className="ps-dist-grid">
+                                <DistributionPanel
+                                    title="Account & Cash Holdings"
+                                    subtitle="Track where your money is kept (e.g., Bank Account, Cash in Hand, UPI, Savings)."
+                                    tag="MONEY DISTRIBUTION 01"
+                                    accent="cyan"
+                                    totalLabel="TOTAL HELD"
+                                    namePlaceholder="Source (e.g., Bank Account, Cash)"
+                                    emptyMessage="$ ls ./holdings — no accounts or cash added yet."
+                                    items={holdingsDist}
+                                    onAdd={addHolding}
+                                    onUpdate={updateHolding}
+                                    onDelete={deleteHolding}
+                                />
+                                <DistributionPanel
+                                    title="Expense Division"
+                                    subtitle="Divide your planned expenses manually (e.g., Petrol - 10000, Food - 1000, Rent - 100000)."
+                                    tag="MONEY DISTRIBUTION 02"
+                                    accent="purple"
+                                    totalLabel="TOTAL DIVIDED"
+                                    namePlaceholder="Expense item (e.g., Petrol, Food, Rent)"
+                                    emptyMessage="$ ls ./expense-division — add items like Petrol, Food, or Rent above."
+                                    items={expenseDist}
+                                    onAdd={addExpenseDist}
+                                    onUpdate={updateExpenseDist}
+                                    onDelete={deleteExpenseDist}
+                                    comparisonTotal={totalHoldings}
+                                />
+                            </div>
+
+                            <div className="ps-ledger-divider">
+                                <span className="ps-dist-tag cyan">INCOME &amp; EXPENSE LEDGER</span>
+                                <h3 className="ps-dist-title">Manual Transaction Log</h3>
                             </div>
 
                             <form onSubmit={addTransaction} className="ps-inline-form">
                                 <input
                                     type="text"
-                                    placeholder="Description (e.g., Freelance payout, Coffee)"
+                                    placeholder="Description (e.g., Petrol refill, Freelance payout)"
                                     value={txDesc}
                                     onChange={(e) => setTxDesc(e.target.value)}
                                     className="ps-field"
@@ -538,14 +794,23 @@ export function PersonalSpaceView({ onBack, onLock }) {
                                     <option value="expense">Expense</option>
                                     <option value="income">Income</option>
                                 </select>
-                                <select value={txCategory} onChange={(e) => setTxCategory(e.target.value)} className="ps-field ps-field-sm">
-                                    <option value="General">General</option>
-                                    <option value="Food">Food</option>
-                                    <option value="Tech">Tech</option>
-                                    <option value="Travel">Travel</option>
-                                    <option value="Bills">Bills</option>
-                                    <option value="Salary">Salary / Freelance</option>
-                                </select>
+                                <input
+                                    type="text"
+                                    list="ps-category-suggestions"
+                                    placeholder="Category (e.g., Petrol, Food, Rent)"
+                                    value={txCategory}
+                                    onChange={(e) => setTxCategory(e.target.value)}
+                                    className="ps-field ps-field-sm"
+                                />
+                                <datalist id="ps-category-suggestions">
+                                    <option value="Petrol" />
+                                    <option value="Food" />
+                                    <option value="Rent" />
+                                    <option value="Bills" />
+                                    <option value="Salary" />
+                                    <option value="Freelance" />
+                                    <option value="General" />
+                                </datalist>
                                 <button type="submit" className="btn-primary">+ ADD</button>
                             </form>
 
@@ -573,24 +838,72 @@ export function PersonalSpaceView({ onBack, onLock }) {
                                                 <th>Description</th>
                                                 <th>Type</th>
                                                 <th>Amount</th>
-                                                <th></th>
+                                                <th>Actions</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             {filteredTx.map(tx => (
                                                 <tr key={tx.id} className="cert-row">
                                                     <td style={{ color: '#94a3b8' }}>{tx.date}</td>
-                                                    <td style={{ color: 'var(--accent-purple)' }}>[{tx.category}]</td>
-                                                    <td style={{ color: '#fff', fontWeight: '600' }}>{tx.desc}</td>
-                                                    <td style={{ color: tx.type === 'income' ? '#10b981' : '#f87171' }}>
-                                                        {tx.type.toUpperCase()}
-                                                    </td>
-                                                    <td style={{ color: tx.type === 'income' ? '#10b981' : 'var(--accent-cyan)', fontWeight: '700' }}>
-                                                        {tx.type === 'income' ? '+' : '-'}₹{tx.amount.toLocaleString('en-IN')}
-                                                    </td>
-                                                    <td className="cert-action-cell">
-                                                        <button className="ps-del-btn" onClick={() => deleteTransaction(tx.id)} title="Delete">×</button>
-                                                    </td>
+                                                    {editingTxId === tx.id ? (
+                                                        <>
+                                                            <td>
+                                                                <input
+                                                                    type="text"
+                                                                    value={editTxCategory}
+                                                                    onChange={(e) => setEditTxCategory(e.target.value)}
+                                                                    className="ps-table-input"
+                                                                />
+                                                            </td>
+                                                            <td>
+                                                                <input
+                                                                    type="text"
+                                                                    value={editTxDesc}
+                                                                    onChange={(e) => setEditTxDesc(e.target.value)}
+                                                                    className="ps-table-input"
+                                                                />
+                                                            </td>
+                                                            <td>
+                                                                <select
+                                                                    value={editTxType}
+                                                                    onChange={(e) => setEditTxType(e.target.value)}
+                                                                    className="ps-table-input"
+                                                                >
+                                                                    <option value="expense">Expense</option>
+                                                                    <option value="income">Income</option>
+                                                                </select>
+                                                            </td>
+                                                            <td>
+                                                                <input
+                                                                    type="number"
+                                                                    step="0.01"
+                                                                    min="0"
+                                                                    value={editTxAmount}
+                                                                    onChange={(e) => setEditTxAmount(e.target.value)}
+                                                                    className="ps-table-input"
+                                                                />
+                                                            </td>
+                                                            <td className="ps-table-actions">
+                                                                <button type="button" className="ps-chip active" onClick={() => saveEditTransaction(tx.id)}>SAVE</button>
+                                                                <button type="button" className="ps-chip" onClick={() => setEditingTxId(null)}>CANCEL</button>
+                                                            </td>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <td style={{ color: 'var(--accent-purple)' }}>[{tx.category}]</td>
+                                                            <td style={{ color: '#fff', fontWeight: '600' }}>{tx.desc}</td>
+                                                            <td style={{ color: tx.type === 'income' ? '#10b981' : '#f87171' }}>
+                                                                {tx.type.toUpperCase()}
+                                                            </td>
+                                                            <td style={{ color: tx.type === 'income' ? '#10b981' : 'var(--accent-cyan)', fontWeight: '700' }}>
+                                                                {tx.type === 'income' ? '+' : '-'}₹{tx.amount.toLocaleString('en-IN')}
+                                                            </td>
+                                                            <td className="ps-table-actions">
+                                                                <button type="button" className="ps-chip" onClick={() => startEditTransaction(tx)}>EDIT</button>
+                                                                <button type="button" className="ps-del-btn" onClick={() => deleteTransaction(tx.id)} title="Delete">×</button>
+                                                            </td>
+                                                        </>
+                                                    )}
                                                 </tr>
                                             ))}
                                         </tbody>
