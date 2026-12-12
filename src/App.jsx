@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import './index.css';
+import { PersonalSpaceGateModal, PersonalSpaceView } from './PersonalSpace';
 
 function App() {
     const projectsContainerRef = useRef(null);
     const projectsTrackRef = useRef(null);
+    const [isGateOpen, setIsGateOpen] = useState(false);
+    const [isVaultUnlocked, setIsVaultUnlocked] = useState(() => sessionStorage.getItem('ps_vault_unlocked') === '1');
+    const [showPersonalSpace, setShowPersonalSpace] = useState(false);
 
     const certData = [
         { id: 1, permissions: '-rwxr-xr-x', owner: 'augustine', year: '2025', title: 'React_JS_Internship.cert', issuer: 'Zoople Technologies', link: 'https://www.linkedin.com/posts/augustine-joyal-jose_activity-7367539866336694272-7nnV?utm_source=share&utm_medium=member_desktop&rcm=ACoAAEu8vOMBbs4pJZQ59RGlGZVmM9CfxzuUSvM' },
@@ -76,11 +80,41 @@ function App() {
         handleScroll();
 
         return () => window.removeEventListener('scroll', handleScroll);
-    }, []);
+    }, [showPersonalSpace]);
+
+    const handleOpenPersonalSpace = () => {
+        if (isVaultUnlocked) {
+            setShowPersonalSpace(true);
+        } else {
+            setIsGateOpen(true);
+        }
+    };
+
+    const handleVaultAuthenticated = () => {
+        sessionStorage.setItem('ps_vault_unlocked', '1');
+        setIsVaultUnlocked(true);
+        setIsGateOpen(false);
+        setShowPersonalSpace(true);
+    };
+
+    const handleLockVault = () => {
+        sessionStorage.removeItem('ps_vault_unlocked');
+        setIsVaultUnlocked(false);
+        setShowPersonalSpace(false);
+    };
 
     const handleViewResume = () => {
         window.open('/resume.pdf', '_blank');
     };
+
+    if (showPersonalSpace && isVaultUnlocked) {
+        return (
+            <PersonalSpaceView
+                onBack={() => setShowPersonalSpace(false)}
+                onLock={handleLockVault}
+            />
+        );
+    }
 
     return (
         <div className="app">
@@ -598,9 +632,24 @@ function App() {
 
                 <div className="grid-footer">
                     <div className="cyber-line"></div>
-                    <p className="copyright">© 2026 AUGUSTINE JOYAL JOSE // SYSTEM SECURED</p>
+                    <div className="footer-bottom-bar">
+                        <p className="copyright">© 2026 AUGUSTINE JOYAL JOSE // SYSTEM SECURED</p>
+                        <button className="personal-space-btn" onClick={handleOpenPersonalSpace}>
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                            </svg>
+                            <span>Personal Space</span>
+                        </button>
+                    </div>
                 </div>
             </section>
+
+            <PersonalSpaceGateModal
+                isOpen={isGateOpen}
+                onClose={() => setIsGateOpen(false)}
+                onAuthenticated={handleVaultAuthenticated}
+            />
         </div >
     );
 }
