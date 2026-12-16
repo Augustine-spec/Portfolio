@@ -6,7 +6,7 @@ function App() {
     const projectsContainerRef = useRef(null);
     const projectsTrackRef = useRef(null);
     const [isGateOpen, setIsGateOpen] = useState(false);
-    const [isVaultUnlocked, setIsVaultUnlocked] = useState(false);
+    const [vaultCode, setVaultCode] = useState('');
     const [showPersonalSpace, setShowPersonalSpace] = useState(false);
 
     const certData = [
@@ -83,20 +83,20 @@ function App() {
     }, [showPersonalSpace]);
 
     const handleOpenPersonalSpace = () => {
-        setIsVaultUnlocked(false);
+        setVaultCode('');
         setShowPersonalSpace(false);
         setIsGateOpen(true);
     };
 
-    const handleVaultAuthenticated = () => {
-        setIsVaultUnlocked(true);
+    const handleVaultAuthenticated = (verifiedCode) => {
+        setVaultCode(verifiedCode);
         setIsGateOpen(false);
         setShowPersonalSpace(true);
     };
 
     const handleLockVault = () => {
         sessionStorage.removeItem('ps_vault_unlocked');
-        setIsVaultUnlocked(false);
+        setVaultCode('');
         setShowPersonalSpace(false);
     };
 
@@ -104,9 +104,10 @@ function App() {
         window.open('/resume.pdf', '_blank');
     };
 
-    if (showPersonalSpace && isVaultUnlocked) {
+    if (showPersonalSpace && vaultCode) {
         return (
             <PersonalSpaceView
+                vaultCode={vaultCode}
                 onBack={handleLockVault}
                 onLock={handleLockVault}
             />

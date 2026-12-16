@@ -3070,3 +3070,232 @@ body {
         grid-template-columns: 1fr;
     }
 }
+
+.ps-sync-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.9rem;
+    margin-bottom: 1rem;
+}
+
+.ps-sync-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0.95rem;
+    border-radius: 999px;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.78rem;
+    letter-spacing: 0.8px;
+    border: 1px solid rgba(0, 240, 255, 0.3);
+    background: rgba(0, 240, 255, 0.08);
+    color: var(--accent-cyan);
+}
+
+.ps-sync-pill.synced {
+    border-color: rgba(16, 185, 129, 0.45);
+    background: rgba(16, 185, 129, 0.1);
+    color: #10b981;
+}
+
+.ps-sync-pill.synced .status-dot {
+    background-color: #10b981;
+    box-shadow: 0 0 8px #10b981;
+}
+
+.ps-sync-pill.local-only {
+    border-color: rgba(181, 53, 246, 0.45);
+    background: rgba(181, 53, 246, 0.1);
+    color: var(--accent-purple);
+}
+
+.ps-sync-pill.local-only .status-dot {
+    background-color: var(--accent-purple);
+    box-shadow: 0 0 8px var(--accent-purple);
+}
+
+.ps-sync-pill.error {
+    border-color: rgba(239, 68, 68, 0.45);
+    background: rgba(239, 68, 68, 0.1);
+    color: #f87171;
+}
+
+.ps-sync-pill.error .status-dot {
+    background-color: #f87171;
+    box-shadow: 0 0 8px #f87171;
+}
+
+.ps-sync-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.ps-sync-notice {
+    margin-bottom: 1.1rem;
+    padding: 0.75rem 1rem;
+    border-radius: 8px;
+    border: 1px solid rgba(181, 53, 246, 0.35);
+    background: rgba(181, 53, 246, 0.08);
+    color: #e2e8f0;
+    font-size: 0.86rem;
+    line-height: 1.5;
+}
+
+/* Month-wise Income & Expense Management */
+.green-border {
+    border-color: rgba(16, 185, 129, 0.28) !important;
+}
+
+.red-border {
+    border-color: rgba(248, 113, 113, 0.28) !important;
+}
+
+.ps-dist-tag.green { color: #10b981; }
+.ps-dist-tag.red { color: #f87171; }
+
+.ps-dist-total.green { color: #10b981; }
+.ps-dist-total.red { color: #f87171; }
+
+.ps-dist-amt.green { color: #10b981; }
+.ps-dist-amt.red { color: #f87171; }
+
+.ps-dist-bar-fill.green {
+    background: linear-gradient(90deg, #10b981, var(--accent-cyan));
+}
+
+.ps-dist-bar-fill.red {
+    background: linear-gradient(90deg, #f87171, var(--accent-purple));
+}
+
+.ps-dist-name-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.ps-top-badge {
+    font-family: 'Fira Code', monospace;
+    font-size: 0.68rem;
+    padding: 0.16rem 0.48rem;
+    border-radius: 999px;
+    letter-spacing: 0.6px;
+}
+
+.ps-top-badge.green {
+    background: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: #10b981;
+}
+
+.ps-top-badge.red {
+    background: rgba(248, 113, 113, 0.16);
+    border: 1px solid rgba(248, 113, 113, 0.45);
+    color: #f87171;
+}
+
+.ps-dist-item-top.red {
+    border-color: rgba(248, 113, 113, 0.35);
+}
+
+.ps-dist-item-top.green {
+    border-color: rgba(16, 185, 129, 0.35);
+}
+
+.ps-month-bar-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.ps-month-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.ps-year-select {
+    flex: 0 0 auto;
+    width: auto;
+    padding: 0.42rem 0.85rem;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.82rem;
+}
+
+.ps-confirm-reset {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.ps-reset-confirm-btn {
+    width: auto;
+    padding: 0.35rem 0.75rem;
+    font-family: 'Fira Code', monospace;
+    font-size: 0.74rem;
+}
+
+.ps-chip-danger {
+    border-color: rgba(239, 68, 68, 0.35);
+    color: #f87171;
+}
+
+.ps-chip-danger:hover {
+    border-color: #f87171;
+    color: #fff;
+    background: rgba(239, 68, 68, 0.2);
+}
+
+.ps-month-pills {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+    gap: 0.5rem;
+    margin-bottom: 1.4rem;
+}
+
+.ps-month-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.55rem 0.4rem;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary);
+    font-family: 'Fira Code', monospace;
+    font-size: 0.78rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.ps-month-pill:hover {
+    border-color: rgba(0, 240, 255, 0.4);
+    color: #fff;
+}
+
+.ps-month-pill.active {
+    background: rgba(0, 240, 255, 0.14);
+    border-color: var(--accent-cyan);
+    color: var(--accent-cyan);
+    font-weight: 700;
+}
+
+.ps-month-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #10b981;
+}
+
+.ps-month-row-active {
+    background: rgba(0, 240, 255, 0.07) !important;
+}

@@ -68,6 +68,89 @@ async function sha256Hex(message) {
     return sha256Fallback(message);
 }
 
+const STORAGE_KEYS = {
+    holdingsDist: 'ps_dist_holdings_v1',
+    expenseDist: 'ps_dist_expenses_v1',
+    transactions: 'ps_finance_v1',
+    photos: 'ps_gallery_v1',
+    notes: 'ps_notes_v1',
+    goals: 'ps_goals_v1',
+    links: 'ps_links_v1',
+};
+const CLOUD_MIGRATED_KEY = 'ps_cloud_migrated_v1';
+
+function readLocalVault() {
+    return {
+        holdingsDist: loadStoredList(STORAGE_KEYS.holdingsDist),
+        expenseDist: loadStoredList(STORAGE_KEYS.expenseDist),
+        transactions: loadStoredList(STORAGE_KEYS.transactions),
+        photos: loadStoredList(STORAGE_KEYS.photos),
+        notes: loadStoredList(STORAGE_KEYS.notes),
+        goals: loadStoredList(STORAGE_KEYS.goals),
+        links: loadStoredList(STORAGE_KEYS.links),
+    };
+}
+
+function writeLocalVault(vault) {
+    let ok = true;
+    for (const [field, storageKey] of Object.entries(STORAGE_KEYS)) {
+        if (!saveStoredList(storageKey, Array.isArray(vault[field]) ? vault[field] : [])) {
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+function hasAnyVaultData(vault) {
+    return Object.keys(STORAGE_KEYS).some(field => Array.isArray(vault[field]) && vault[field].length > 0);
+}
+
+function mergeUniqueById(primary, secondary) {
+    const seen = new Set(primary.map(item => item.id));
+    const extras = secondary.filter(item => !seen.has(item.id));
+    return [...primary, ...extras];
+}
+
+function mergeVaultSnapshots(cloud, local) {
+    const merged = {};
+    for (const field of Object.keys(STORAGE_KEYS)) {
+        merged[field] = mergeUniqueById(
+            Array.isArray(cloud?.[field]) ? cloud[field] : [],
+            Array.isArray(local?.[field]) ? local[field] : [],
+        );
+    }
+    return merged;
+}
+
+function compressImageFile(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Failed to read image file'));
+        reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => resolve(reader.result);
+            img.onload = () => {
+                const maxDim = 1200;
+                const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                const width = Math.round(img.width * scale);
+                const height = Math.round(img.height * scale);
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                if (!ctx) {
+                    resolve(reader.result);
+                    return;
+                }
+                ctx.drawImage(img, 0, 0, width, height);
+                resolve(canvas.toDataURL('image/jpeg', 0.78));
+            };
+            img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
 function loadStoredList(key) {
     try {
         const raw = localStorage.getItem(key);
@@ -117,8 +200,9 @@ export function PersonalSpaceGateModal({ isOpen, onClose, onAuthenticated }) {
         try {
             const hash = await sha256Hex(code.trim());
             if (hash === ACCESS_CODE_HASH) {
+                const verifiedCode = code.trim();
                 setCode('');
-                onAuthenticated();
+                onAuthenticated(verifiedCode);
             } else {
                 setError('ACCESS DENIED // INVALID AUTHORIZATION CODE');
                 setShake(true);
@@ -209,6 +293,36 @@ const MODULES = [
     { id: 'bookmarks', label: 'Vault Links', cmd: '~/links', accent: 'cyan', desc: 'Personal bookmarks & private quick-launch nodes' },
 ];
 
+const MONTHS = [
+    { num: '01', short: 'JAN', name: 'January' },
+    { num: '02', short: 'FEB', name: 'February' },
+    { num: '03', short: 'MAR', name: 'March' },
+    { num: '04', short: 'APR', name: 'April' },
+    { num: '05', short: 'MAY', name: 'May' },
+    { num: '06', short: 'JUN', name: 'June' },
+    { num: '07', short: 'JUL', name: 'July' },
+    { num: '08', short: 'AUG', name: 'August' },
+    { num: '09', short: 'SEP', name: 'September' },
+    { num: '10', short: 'OCT', name: 'October' },
+    { num: '11', short: 'NOV', name: 'November' },
+    { num: '12', short: 'DEC', name: 'December' },
+];
+
+function getDefaultYearMonth() {
+    const now = new Date();
+    return {
+        year: String(now.getFullYear()),
+        month: String(now.getMonth() + 1).padStart(2, '0'),
+    };
+}
+
+function getTxMonthKey(tx) {
+    if (typeof tx.month === 'string' && /^\d{4}-\d{2}$/.test(tx.month)) return tx.month;
+    if (typeof tx.date === 'string' && /^\d{4}-\d{2}/.test(tx.date)) return tx.date.slice(0, 7);
+    const { year, month } = getDefaultYearMonth();
+    return `${year}-${month}`;
+}
+
 function DistributionPanel({
     title,
     subtitle,
@@ -222,6 +336,9 @@ function DistributionPanel({
     onUpdate,
     onDelete,
     comparisonTotal,
+    comparisonLabel,
+    sortByAmount = false,
+    topBadgeLabel = '',
 }) {
     const [name, setName] = useState('');
     const [amount, setAmount] = useState('');
@@ -230,6 +347,9 @@ function DistributionPanel({
     const [editAmount, setEditAmount] = useState('');
 
     const total = items.reduce((sum, item) => sum + item.amount, 0);
+    const displayItems = sortByAmount
+        ? [...items].sort((a, b) => b.amount - a.amount)
+        : items;
 
     const handleSubmit = (e) => {
         e.preventDefault();
@@ -253,8 +373,16 @@ function DistributionPanel({
         setEditingId(null);
     };
 
+    const borderClass = accent === 'purple'
+        ? 'purple-border'
+        : accent === 'green'
+            ? 'green-border'
+            : accent === 'red'
+                ? 'red-border'
+                : 'cyan-border';
+
     return (
-        <div className={`glass-card ps-dist-panel ${accent === 'purple' ? 'purple-border' : 'cyan-border'}`}>
+        <div className={`glass-card ps-dist-panel ${borderClass}`}>
             <div className="ps-dist-header">
                 <div>
                     <span className={`ps-dist-tag ${accent}`}>{tag}</span>
@@ -287,16 +415,17 @@ function DistributionPanel({
                 <button type="submit" className="btn-primary">+ ADD</button>
             </form>
 
-            {items.length === 0 ? (
+            {displayItems.length === 0 ? (
                 <p className="ps-empty-state ps-empty-compact">{emptyMessage}</p>
             ) : (
                 <div className="ps-dist-list">
-                    {items.map((item) => {
+                    {displayItems.map((item, idx) => {
                         const pct = total > 0 ? Math.round((item.amount / total) * 100) : 0;
                         const isEditing = editingId === item.id;
+                        const isTop = sortByAmount && idx === 0 && item.amount > 0 && topBadgeLabel;
 
                         return (
-                            <div key={item.id} className="ps-dist-item">
+                            <div key={item.id} className={`ps-dist-item ${isTop ? `ps-dist-item-top ${accent}` : ''}`}>
                                 {isEditing ? (
                                     <div className="ps-dist-edit-row">
                                         <input
@@ -319,7 +448,10 @@ function DistributionPanel({
                                 ) : (
                                     <>
                                         <div className="ps-dist-row-top">
-                                            <span className="ps-dist-name">{item.name}</span>
+                                            <div className="ps-dist-name-wrap">
+                                                <span className="ps-dist-name">{item.name}</span>
+                                                {isTop && <span className={`ps-top-badge ${accent}`}>{topBadgeLabel}</span>}
+                                            </div>
                                             <div className="ps-dist-row-right">
                                                 <span className="ps-dist-pct">{pct}%</span>
                                                 <span className={`ps-dist-amt ${accent}`}>₹{item.amount.toLocaleString('en-IN')}</span>
@@ -343,7 +475,7 @@ function DistributionPanel({
 
             {typeof comparisonTotal === 'number' && (
                 <div className="ps-dist-footer-note">
-                    <span>Remaining after allocation (Holdings − Allocated):</span>
+                    <span>{comparisonLabel || 'Remaining after allocation (Holdings − Allocated):'}</span>
                     <strong style={{ color: comparisonTotal - total >= 0 ? '#10b981' : '#f87171' }}>
                         {comparisonTotal - total >= 0 ? '' : '-'}₹{Math.abs(comparisonTotal - total).toLocaleString('en-IN')}
                     </strong>
@@ -353,26 +485,26 @@ function DistributionPanel({
     );
 }
 
-export function PersonalSpaceView({ onBack, onLock }) {
+export function PersonalSpaceView({ vaultCode, onBack, onLock }) {
     const [activeModule, setActiveModule] = useState('overview');
 
-    // Financial Tracker state: two Money Distributions + Income/Expense Ledger
-    const [holdingsDist, setHoldingsDist] = useState(() => loadStoredList('ps_dist_holdings_v1'));
-    const [expenseDist, setExpenseDist] = useState(() => loadStoredList('ps_dist_expenses_v1'));
-    const [transactions, setTransactions] = useState(() => loadStoredList('ps_finance_v1'));
-    const [txDesc, setTxDesc] = useState('');
-    const [txAmount, setTxAmount] = useState('');
-    const [txType, setTxType] = useState('expense');
-    const [txCategory, setTxCategory] = useState('');
-    const [txFilter, setTxFilter] = useState('all');
-    const [editingTxId, setEditingTxId] = useState(null);
-    const [editTxDesc, setEditTxDesc] = useState('');
-    const [editTxAmount, setEditTxAmount] = useState('');
-    const [editTxType, setEditTxType] = useState('expense');
-    const [editTxCategory, setEditTxCategory] = useState('');
+    // Sync state
+    const [syncStatus, setSyncStatus] = useState('syncing');
+    const [syncBackend, setSyncBackend] = useState('');
+    const [lastSyncedAt, setLastSyncedAt] = useState('');
+    const [syncError, setSyncError] = useState('');
+
+    // Financial Tracker state: two Money Distributions + Month-wise Income/Expense Management
+    const defaultYM = getDefaultYearMonth();
+    const [selectedYear, setSelectedYear] = useState(defaultYM.year);
+    const [selectedMonth, setSelectedMonth] = useState(defaultYM.month);
+    const [confirmResetMode, setConfirmResetMode] = useState('');
+    const [holdingsDist, setHoldingsDist] = useState(() => loadStoredList(STORAGE_KEYS.holdingsDist));
+    const [expenseDist, setExpenseDist] = useState(() => loadStoredList(STORAGE_KEYS.expenseDist));
+    const [transactions, setTransactions] = useState(() => loadStoredList(STORAGE_KEYS.transactions));
 
     // Gallery state
-    const [photos, setPhotos] = useState(() => loadStoredList('ps_gallery_v1'));
+    const [photos, setPhotos] = useState(() => loadStoredList(STORAGE_KEYS.photos));
     const [photoTitle, setPhotoTitle] = useState('');
     const [photoUrl, setPhotoUrl] = useState('');
     const [photoTag, setPhotoTag] = useState('Personal');
@@ -381,235 +513,417 @@ export function PersonalSpaceView({ onBack, onLock }) {
     const [storageNotice, setStorageNotice] = useState('');
 
     // Notes state
-    const [notes, setNotes] = useState(() => loadStoredList('ps_notes_v1'));
+    const [notes, setNotes] = useState(() => loadStoredList(STORAGE_KEYS.notes));
     const [noteTitle, setNoteTitle] = useState('');
     const [noteBody, setNoteBody] = useState('');
 
     // Goals state
-    const [goals, setGoals] = useState(() => loadStoredList('ps_goals_v1'));
+    const [goals, setGoals] = useState(() => loadStoredList(STORAGE_KEYS.goals));
     const [goalTitle, setGoalTitle] = useState('');
     const [goalTag, setGoalTag] = useState('Personal');
 
     // Vault Links state
-    const [links, setLinks] = useState(() => loadStoredList('ps_links_v1'));
+    const [links, setLinks] = useState(() => loadStoredList(STORAGE_KEYS.links));
     const [linkLabel, setLinkLabel] = useState('');
     const [linkUrl, setLinkUrl] = useState('');
 
     useEffect(() => { window.scrollTo(0, 0); }, [activeModule]);
 
+    const applyVaultState = (vault) => {
+        setHoldingsDist(Array.isArray(vault.holdingsDist) ? vault.holdingsDist : []);
+        setExpenseDist(Array.isArray(vault.expenseDist) ? vault.expenseDist : []);
+        setTransactions(Array.isArray(vault.transactions) ? vault.transactions : []);
+        setPhotos(Array.isArray(vault.photos) ? vault.photos : []);
+        setNotes(Array.isArray(vault.notes) ? vault.notes : []);
+        setGoals(Array.isArray(vault.goals) ? vault.goals : []);
+        setLinks(Array.isArray(vault.links) ? vault.links : []);
+        writeLocalVault(vault);
+    };
+
+    const pushVaultToCloud = async (vaultPayload) => {
+        if (!vaultCode) return;
+        setSyncStatus('syncing');
+        setSyncError('');
+        try {
+            const response = await fetch('/api/vault', {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-vault-code': vaultCode,
+                },
+                body: JSON.stringify({
+                    ...vaultPayload,
+                    updatedAt: new Date().toISOString(),
+                }),
+            });
+            const contentType = response.headers.get('content-type') || '';
+            if (!contentType.includes('application/json')) {
+                setSyncStatus('local-only');
+                return;
+            }
+            const result = await response.json();
+            if (!response.ok) {
+                throw new Error(result.error || 'Failed to sync vault');
+            }
+            if (result.configured === false) {
+                setSyncStatus('local-only');
+                return;
+            }
+            localStorage.setItem(CLOUD_MIGRATED_KEY, '1');
+            setSyncBackend(result.backend || 'cloud');
+            setLastSyncedAt(new Date().toLocaleTimeString());
+            setSyncStatus('synced');
+        } catch (err) {
+            setSyncStatus('error');
+            setSyncError(err.message || 'Cloud sync failed');
+        }
+    };
+
+    const syncVaultFromCloud = async () => {
+        if (!vaultCode) return;
+        setSyncStatus('syncing');
+        setSyncError('');
+        try {
+            const response = await fetch('/api/vault', {
+                headers: { 'x-vault-code': vaultCode },
+                cache: 'no-store',
+            });
+            const contentType = response.headers.get('content-type') || '';
+            if (!contentType.includes('application/json')) {
+                setSyncStatus('local-only');
+                return;
+            }
+            const result = await response.json();
+            if (!response.ok) {
+                throw new Error(result.error || 'Unable to load cloud vault');
+            }
+            if (!result.configured) {
+                setSyncStatus('local-only');
+                return;
+            }
+
+            setSyncBackend(result.backend || 'cloud');
+            const localVault = readLocalVault();
+            const alreadyMigrated = localStorage.getItem(CLOUD_MIGRATED_KEY) === '1';
+
+            if (!result.data) {
+                if (hasAnyVaultData(localVault)) {
+                    await pushVaultToCloud(localVault);
+                    return;
+                }
+                localStorage.setItem(CLOUD_MIGRATED_KEY, '1');
+                setLastSyncedAt(new Date().toLocaleTimeString());
+                setSyncStatus('synced');
+                return;
+            }
+
+            if (!alreadyMigrated && hasAnyVaultData(localVault)) {
+                const merged = mergeVaultSnapshots(result.data, localVault);
+                applyVaultState(merged);
+                await pushVaultToCloud(merged);
+                return;
+            }
+
+            applyVaultState(result.data);
+            localStorage.setItem(CLOUD_MIGRATED_KEY, '1');
+            setLastSyncedAt(new Date().toLocaleTimeString());
+            setSyncStatus('synced');
+        } catch (err) {
+            setSyncStatus('error');
+            setSyncError(err.message || 'Cloud sync failed');
+        }
+    };
+
+    useEffect(() => {
+        syncVaultFromCloud();
+    }, [vaultCode]);
+
+    const commitVaultUpdate = (patch) => {
+        const nextVault = {
+            holdingsDist,
+            expenseDist,
+            transactions,
+            photos,
+            notes,
+            goals,
+            links,
+            ...patch,
+        };
+        if ('holdingsDist' in patch) setHoldingsDist(patch.holdingsDist);
+        if ('expenseDist' in patch) setExpenseDist(patch.expenseDist);
+        if ('transactions' in patch) setTransactions(patch.transactions);
+        if ('photos' in patch) setPhotos(patch.photos);
+        if ('notes' in patch) setNotes(patch.notes);
+        if ('goals' in patch) setGoals(patch.goals);
+        if ('links' in patch) setLinks(patch.links);
+
+        const localOk = writeLocalVault(nextVault);
+        if (!localOk && 'photos' in patch) {
+            setStorageNotice('Browser local cache quota is full, syncing photo to cloud.');
+        } else {
+            setStorageNotice('');
+        }
+        pushVaultToCloud(nextVault);
+    };
+
+    const handleExportBackup = () => {
+        const payload = {
+            holdingsDist,
+            expenseDist,
+            transactions,
+            photos,
+            notes,
+            goals,
+            links,
+            exportedAt: new Date().toISOString(),
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `personal-vault-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+    };
+
+    const handleImportBackup = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                const parsed = JSON.parse(reader.result);
+                const merged = mergeVaultSnapshots(parsed, readLocalVault());
+                applyVaultState(merged);
+                pushVaultToCloud(merged);
+                setStorageNotice('');
+            } catch {
+                setStorageNotice('Invalid backup JSON file.');
+            }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+    };
+
+    const selectedMonthKey = `${selectedYear}-${selectedMonth}`;
+    const selectedMonthMeta = MONTHS.find(m => m.num === selectedMonth) || MONTHS[11];
+
     const totalHoldings = holdingsDist.reduce((acc, item) => acc + item.amount, 0);
     const totalAllocated = expenseDist.reduce((acc, item) => acc + item.amount, 0);
-    const totalIncome = transactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0);
-    const totalExpense = transactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0);
-    const netBalance = totalIncome - totalExpense;
+
+    const monthTransactions = transactions.filter(t => getTxMonthKey(t) === selectedMonthKey);
+    const monthIncomeItems = monthTransactions
+        .filter(t => t.type === 'income')
+        .map(t => ({ id: t.id, name: t.desc || t.category || 'Income', amount: t.amount }));
+    const monthExpenseItems = monthTransactions
+        .filter(t => t.type === 'expense')
+        .map(t => ({ id: t.id, name: t.desc || t.category || 'Expense', amount: t.amount }));
+
+    const monthIncomeTotal = monthIncomeItems.reduce((acc, item) => acc + item.amount, 0);
+    const monthExpenseTotal = monthExpenseItems.reduce((acc, item) => acc + item.amount, 0);
+    const monthNetBalance = monthIncomeTotal - monthExpenseTotal;
+    const topMonthExpense = [...monthExpenseItems].sort((a, b) => b.amount - a.amount)[0] || null;
+
+    const yearlyBreakdown = MONTHS.map(m => {
+        const key = `${selectedYear}-${m.num}`;
+        const list = transactions.filter(t => getTxMonthKey(t) === key);
+        const inc = list.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
+        const expList = list.filter(t => t.type === 'expense');
+        const exp = expList.reduce((sum, t) => sum + t.amount, 0);
+        const topExp = [...expList].sort((a, b) => b.amount - a.amount)[0] || null;
+        return {
+            ...m,
+            key,
+            income: inc,
+            expense: exp,
+            net: inc - exp,
+            topExpense: topExp,
+        };
+    });
 
     const addHolding = (name, amount) => {
-        const next = [...holdingsDist, { id: Date.now(), name, amount }];
-        setHoldingsDist(next);
-        saveStoredList('ps_dist_holdings_v1', next);
+        commitVaultUpdate({ holdingsDist: [...holdingsDist, { id: Date.now(), name, amount }] });
     };
 
     const updateHolding = (id, name, amount) => {
-        const next = holdingsDist.map(item => item.id === id ? { ...item, name, amount } : item);
-        setHoldingsDist(next);
-        saveStoredList('ps_dist_holdings_v1', next);
+        commitVaultUpdate({
+            holdingsDist: holdingsDist.map(item => item.id === id ? { ...item, name, amount } : item),
+        });
     };
 
     const deleteHolding = (id) => {
-        const next = holdingsDist.filter(item => item.id !== id);
-        setHoldingsDist(next);
-        saveStoredList('ps_dist_holdings_v1', next);
+        commitVaultUpdate({ holdingsDist: holdingsDist.filter(item => item.id !== id) });
     };
 
     const addExpenseDist = (name, amount) => {
-        const next = [...expenseDist, { id: Date.now(), name, amount }];
-        setExpenseDist(next);
-        saveStoredList('ps_dist_expenses_v1', next);
+        commitVaultUpdate({ expenseDist: [...expenseDist, { id: Date.now(), name, amount }] });
     };
 
     const updateExpenseDist = (id, name, amount) => {
-        const next = expenseDist.map(item => item.id === id ? { ...item, name, amount } : item);
-        setExpenseDist(next);
-        saveStoredList('ps_dist_expenses_v1', next);
+        commitVaultUpdate({
+            expenseDist: expenseDist.map(item => item.id === id ? { ...item, name, amount } : item),
+        });
     };
 
     const deleteExpenseDist = (id) => {
-        const next = expenseDist.filter(item => item.id !== id);
-        setExpenseDist(next);
-        saveStoredList('ps_dist_expenses_v1', next);
+        commitVaultUpdate({ expenseDist: expenseDist.filter(item => item.id !== id) });
     };
 
-    const addTransaction = (e) => {
-        e.preventDefault();
-        const parsed = parseFloat(txAmount);
-        if (!txDesc.trim() || Number.isNaN(parsed) || parsed <= 0) return;
-        const next = [{
-            id: Date.now(),
-            desc: txDesc.trim(),
-            amount: parsed,
-            type: txType,
-            category: txCategory.trim() || 'General',
-            date: new Date().toISOString().slice(0, 10),
-        }, ...transactions];
-        setTransactions(next);
-        saveStoredList('ps_finance_v1', next);
-        setTxDesc('');
-        setTxAmount('');
-        setTxCategory('');
+    const addMonthlyEntry = (type, name, amount) => {
+        const current = getDefaultYearMonth();
+        const isCurrentMonth = selectedMonthKey === `${current.year}-${current.month}`;
+        const dateStr = isCurrentMonth ? new Date().toISOString().slice(0, 10) : `${selectedMonthKey}-01`;
+        commitVaultUpdate({
+            transactions: [{
+                id: Date.now(),
+                desc: name,
+                amount,
+                type,
+                category: name,
+                month: selectedMonthKey,
+                date: dateStr,
+            }, ...transactions],
+        });
     };
 
-    const startEditTransaction = (tx) => {
-        setEditingTxId(tx.id);
-        setEditTxDesc(tx.desc);
-        setEditTxAmount(String(tx.amount));
-        setEditTxType(tx.type);
-        setEditTxCategory(tx.category);
+    const updateMonthlyEntry = (id, name, amount) => {
+        commitVaultUpdate({
+            transactions: transactions.map(t => (
+                t.id === id ? { ...t, desc: name, category: name, amount } : t
+            )),
+        });
     };
 
-    const saveEditTransaction = (id) => {
-        const parsed = parseFloat(editTxAmount);
-        if (!editTxDesc.trim() || Number.isNaN(parsed) || parsed <= 0) return;
-        const next = transactions.map(t => (
-            t.id === id
-                ? { ...t, desc: editTxDesc.trim(), amount: parsed, type: editTxType, category: editTxCategory.trim() || 'General' }
-                : t
-        ));
-        setTransactions(next);
-        saveStoredList('ps_finance_v1', next);
-        setEditingTxId(null);
+    const deleteMonthlyEntry = (id) => {
+        commitVaultUpdate({ transactions: transactions.filter(t => t.id !== id) });
     };
 
-    const deleteTransaction = (id) => {
-        const next = transactions.filter(t => t.id !== id);
-        setTransactions(next);
-        saveStoredList('ps_finance_v1', next);
+    const handleResetMonth = () => {
+        commitVaultUpdate({
+            transactions: transactions.filter(t => getTxMonthKey(t) !== selectedMonthKey),
+        });
+        setConfirmResetMode('');
+    };
+
+    const handleResetYear = () => {
+        commitVaultUpdate({
+            transactions: transactions.filter(t => !getTxMonthKey(t).startsWith(`${selectedYear}-`)),
+        });
+        setConfirmResetMode('');
     };
 
     const handleAddPhotoUrl = (e) => {
         e.preventDefault();
         if (!photoUrl.trim()) return;
-        const next = [{
-            id: Date.now(),
-            title: photoTitle.trim() || 'Untitled Snapshot',
-            src: photoUrl.trim(),
-            tag: photoTag,
-            date: new Date().toISOString().slice(0, 10),
-        }, ...photos];
-        if (!saveStoredList('ps_gallery_v1', next)) {
-            setStorageNotice('Storage quota reached. Try using smaller images or external URLs.');
-            return;
-        }
-        setStorageNotice('');
-        setPhotos(next);
+        commitVaultUpdate({
+            photos: [{
+                id: Date.now(),
+                title: photoTitle.trim() || 'Untitled Snapshot',
+                src: photoUrl.trim(),
+                tag: photoTag,
+                date: new Date().toISOString().slice(0, 10),
+            }, ...photos],
+        });
         setPhotoTitle('');
         setPhotoUrl('');
     };
 
-    const handleFileUpload = (e) => {
+    const handleFileUpload = async (e) => {
         const file = e.target.files?.[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-            const next = [{
-                id: Date.now(),
-                title: photoTitle.trim() || file.name.replace(/\.[^.]+$/, ''),
-                src: reader.result,
-                tag: photoTag,
-                date: new Date().toISOString().slice(0, 10),
-            }, ...photos];
-            if (!saveStoredList('ps_gallery_v1', next)) {
-                setStorageNotice('Browser storage quota exceeded for this image size. Try a smaller image or paste an image URL.');
-                return;
-            }
-            setStorageNotice('');
-            setPhotos(next);
-            setPhotoTitle('');
-        };
-        reader.readAsDataURL(file);
         e.target.value = '';
+        if (!file) return;
+        try {
+            const compressedDataUrl = await compressImageFile(file);
+            commitVaultUpdate({
+                photos: [{
+                    id: Date.now(),
+                    title: photoTitle.trim() || file.name.replace(/\.[^.]+$/, ''),
+                    src: compressedDataUrl,
+                    tag: photoTag,
+                    date: new Date().toISOString().slice(0, 10),
+                }, ...photos],
+            });
+            setPhotoTitle('');
+        } catch {
+            setStorageNotice('Unable to process this image file.');
+        }
     };
 
     const deletePhoto = (id) => {
-        const next = photos.filter(p => p.id !== id);
-        setPhotos(next);
-        saveStoredList('ps_gallery_v1', next);
+        commitVaultUpdate({ photos: photos.filter(p => p.id !== id) });
         if (previewPhoto?.id === id) setPreviewPhoto(null);
     };
 
     const addNote = (e) => {
         e.preventDefault();
         if (!noteTitle.trim() && !noteBody.trim()) return;
-        const next = [{
-            id: Date.now(),
-            title: noteTitle.trim() || 'Untitled Note',
-            body: noteBody.trim(),
-            pinned: false,
-            updatedAt: new Date().toLocaleDateString(),
-        }, ...notes];
-        setNotes(next);
-        saveStoredList('ps_notes_v1', next);
+        commitVaultUpdate({
+            notes: [{
+                id: Date.now(),
+                title: noteTitle.trim() || 'Untitled Note',
+                body: noteBody.trim(),
+                pinned: false,
+                updatedAt: new Date().toLocaleDateString(),
+            }, ...notes],
+        });
         setNoteTitle('');
         setNoteBody('');
     };
 
     const togglePinNote = (id) => {
-        const next = notes
-            .map(n => n.id === id ? { ...n, pinned: !n.pinned } : n)
-            .sort((a, b) => Number(b.pinned) - Number(a.pinned));
-        setNotes(next);
-        saveStoredList('ps_notes_v1', next);
+        commitVaultUpdate({
+            notes: notes
+                .map(n => n.id === id ? { ...n, pinned: !n.pinned } : n)
+                .sort((a, b) => Number(b.pinned) - Number(a.pinned)),
+        });
     };
 
     const deleteNote = (id) => {
-        const next = notes.filter(n => n.id !== id);
-        setNotes(next);
-        saveStoredList('ps_notes_v1', next);
+        commitVaultUpdate({ notes: notes.filter(n => n.id !== id) });
     };
 
     const addGoal = (e) => {
         e.preventDefault();
         if (!goalTitle.trim()) return;
-        const next = [{
-            id: Date.now(),
-            title: goalTitle.trim(),
-            tag: goalTag,
-            done: false,
-        }, ...goals];
-        setGoals(next);
-        saveStoredList('ps_goals_v1', next);
+        commitVaultUpdate({
+            goals: [{
+                id: Date.now(),
+                title: goalTitle.trim(),
+                tag: goalTag,
+                done: false,
+            }, ...goals],
+        });
         setGoalTitle('');
     };
 
     const toggleGoal = (id) => {
-        const next = goals.map(g => g.id === id ? { ...g, done: !g.done } : g);
-        setGoals(next);
-        saveStoredList('ps_goals_v1', next);
+        commitVaultUpdate({ goals: goals.map(g => g.id === id ? { ...g, done: !g.done } : g) });
     };
 
     const deleteGoal = (id) => {
-        const next = goals.filter(g => g.id !== id);
-        setGoals(next);
-        saveStoredList('ps_goals_v1', next);
+        commitVaultUpdate({ goals: goals.filter(g => g.id !== id) });
     };
 
     const addVaultLink = (e) => {
         e.preventDefault();
         if (!linkLabel.trim() || !linkUrl.trim()) return;
         const normalizedUrl = /^https?:\/\//i.test(linkUrl.trim()) ? linkUrl.trim() : `https://${linkUrl.trim()}`;
-        const next = [{ id: Date.now(), label: linkLabel.trim(), url: normalizedUrl }, ...links];
-        setLinks(next);
-        saveStoredList('ps_links_v1', next);
+        commitVaultUpdate({ links: [{ id: Date.now(), label: linkLabel.trim(), url: normalizedUrl }, ...links] });
         setLinkLabel('');
         setLinkUrl('');
     };
 
     const deleteVaultLink = (id) => {
-        const next = links.filter(l => l.id !== id);
-        setLinks(next);
-        saveStoredList('ps_links_v1', next);
+        commitVaultUpdate({ links: links.filter(l => l.id !== id) });
     };
 
-    const filteredTx = txFilter === 'all' ? transactions : transactions.filter(t => t.type === txFilter);
+    const yearOptions = Array.from(new Set([
+        '2025',
+        '2026',
+        '2027',
+        defaultYM.year,
+        ...transactions.map(t => getTxMonthKey(t).slice(0, 4)),
+    ])).sort();
     const filteredPhotos = galleryFilter === 'All' ? photos : photos.filter(p => p.tag === galleryFilter);
     const completedGoals = goals.filter(g => g.done).length;
 
@@ -631,15 +945,40 @@ export function PersonalSpaceView({ onBack, onLock }) {
 
             <main className="ps-container">
                 <header className="ps-hero-header">
-                    <div className="status-pill">
-                        <span className="status-dot"></span>
-                        ENCRYPTED SESSION ACTIVE
+                    <div className="ps-sync-toolbar">
+                        <div className={`ps-sync-pill ${syncStatus}`}>
+                            <span className="status-dot"></span>
+                            {syncStatus === 'synced' && `CLOUD SYNCED (${syncBackend.toUpperCase()})${lastSyncedAt ? ` • ${lastSyncedAt}` : ''}`}
+                            {syncStatus === 'syncing' && 'SYNCING WITH CLOUD VAULT...'}
+                            {syncStatus === 'local-only' && 'LOCAL BROWSER ONLY — CLOUD DB NOT CONNECTED'}
+                            {syncStatus === 'error' && `SYNC ERROR: ${syncError}`}
+                        </div>
+
+                        <div className="ps-sync-actions">
+                            <button type="button" className="ps-chip" onClick={syncVaultFromCloud} disabled={syncStatus === 'syncing'}>
+                                SYNC NOW
+                            </button>
+                            <button type="button" className="ps-chip" onClick={handleExportBackup}>
+                                EXPORT JSON
+                            </button>
+                            <label className="ps-chip" style={{ cursor: 'pointer' }}>
+                                IMPORT JSON
+                                <input type="file" accept="application/json" onChange={handleImportBackup} hidden />
+                            </label>
+                        </div>
                     </div>
+
+                    {syncStatus === 'local-only' && (
+                        <div className="ps-sync-notice">
+                            Cross-device sync requires connecting a cloud store in Vercel (e.g., Upstash Redis via Vercel Storage). Until connected, changes save only to this device&apos;s browser, or you can transfer data with Export/Import JSON.
+                        </div>
+                    )}
+
                     <h1 className="section-title" style={{ marginBottom: '0.6rem', textAlign: 'left' }}>
                         AUGUSTINE&apos;S <span style={{ color: 'var(--accent-cyan)' }}>PERSONAL SPACE.</span>
                     </h1>
                     <p className="ps-subtitle">
-                        Private command center for finances, memories, notes, goals, and personal tools. Stored locally in your browser.
+                        Private command center for finances, memories, notes, goals, and personal tools across all your devices.
                     </p>
                 </header>
 
@@ -710,7 +1049,7 @@ export function PersonalSpaceView({ onBack, onLock }) {
                                 <span className="dot yellow"></span>
                                 <span className="dot green"></span>
                             </div>
-                            <div className="terminal-title">augustine@vault: ~/finance — distributions &amp; ledger</div>
+                            <div className="terminal-title">augustine@vault: ~/finance — distributions &amp; monthly analytics</div>
                         </div>
                         <div className="terminal-body ps-module-body">
                             <div className="ps-stats-row">
@@ -725,16 +1064,19 @@ export function PersonalSpaceView({ onBack, onLock }) {
                                     <span className="ps-stat-meta">{expenseDist.length} divided categories</span>
                                 </div>
                                 <div className="glass-card ps-stat-card">
-                                    <span className="ps-stat-label">LEDGER INCOME</span>
-                                    <span className="ps-stat-value green">+₹{totalIncome.toLocaleString('en-IN')}</span>
+                                    <span className="ps-stat-label">INCOME ({selectedMonthMeta.short} {selectedYear})</span>
+                                    <span className="ps-stat-value green">+₹{monthIncomeTotal.toLocaleString('en-IN')}</span>
                                 </div>
                                 <div className="glass-card ps-stat-card">
-                                    <span className="ps-stat-label">LEDGER EXPENSES</span>
-                                    <span className="ps-stat-value red">-₹{totalExpense.toLocaleString('en-IN')}</span>
+                                    <span className="ps-stat-label">EXPENSE ({selectedMonthMeta.short} {selectedYear})</span>
+                                    <span className="ps-stat-value red">-₹{monthExpenseTotal.toLocaleString('en-IN')}</span>
                                 </div>
                                 <div className="glass-card ps-stat-card">
-                                    <span className="ps-stat-label">NET LEDGER</span>
-                                    <span className="ps-stat-value cyan">₹{netBalance.toLocaleString('en-IN')}</span>
+                                    <span className="ps-stat-label">MOST EXPENSE ({selectedMonthMeta.short})</span>
+                                    <span className="ps-stat-value purple" style={{ fontSize: topMonthExpense ? '1.35rem' : '1.85rem' }}>
+                                        {topMonthExpense ? `₹${topMonthExpense.amount.toLocaleString('en-IN')}` : '₹0'}
+                                    </span>
+                                    <span className="ps-stat-meta">{topMonthExpense ? topMonthExpense.name : 'No expenses yet'}</span>
                                 </div>
                             </div>
 
@@ -769,147 +1111,153 @@ export function PersonalSpaceView({ onBack, onLock }) {
                             </div>
 
                             <div className="ps-ledger-divider">
-                                <span className="ps-dist-tag cyan">INCOME &amp; EXPENSE LEDGER</span>
-                                <h3 className="ps-dist-title">Manual Transaction Log</h3>
+                                <div className="ps-month-bar-header">
+                                    <div>
+                                        <span className="ps-dist-tag cyan">MONTH-WISE INCOME &amp; EXPENSE MANAGEMENT</span>
+                                        <h3 className="ps-dist-title">{selectedMonthMeta.name} {selectedYear}</h3>
+                                    </div>
+                                    <div className="ps-month-controls">
+                                        <select
+                                            value={selectedYear}
+                                            onChange={(e) => { setSelectedYear(e.target.value); setConfirmResetMode(''); }}
+                                            className="ps-field ps-year-select"
+                                            aria-label="Select Year"
+                                        >
+                                            {yearOptions.map(yr => (
+                                                <option key={yr} value={yr}>{yr}</option>
+                                            ))}
+                                        </select>
+
+                                        {confirmResetMode === 'month' ? (
+                                            <div className="ps-confirm-reset">
+                                                <button type="button" className="ps-del-btn ps-reset-confirm-btn" onClick={handleResetMonth}>
+                                                    CONFIRM CLEAR {selectedMonthMeta.short}
+                                                </button>
+                                                <button type="button" className="ps-chip" onClick={() => setConfirmResetMode('')}>CANCEL</button>
+                                            </div>
+                                        ) : confirmResetMode === 'year' ? (
+                                            <div className="ps-confirm-reset">
+                                                <button type="button" className="ps-del-btn ps-reset-confirm-btn" onClick={handleResetYear}>
+                                                    CONFIRM RESET {selectedYear}
+                                                </button>
+                                                <button type="button" className="ps-chip" onClick={() => setConfirmResetMode('')}>CANCEL</button>
+                                            </div>
+                                        ) : (
+                                            <>
+                                                <button type="button" className="ps-chip" onClick={() => setConfirmResetMode('month')}>
+                                                    CLEAR {selectedMonthMeta.short}
+                                                </button>
+                                                <button type="button" className="ps-chip ps-chip-danger" onClick={() => setConfirmResetMode('year')}>
+                                                    NEW YEAR RESET ({selectedYear})
+                                                </button>
+                                            </>
+                                        )}
+                                    </div>
+                                </div>
+
+                                <div className="ps-month-pills">
+                                    {MONTHS.map(m => {
+                                        const summary = yearlyBreakdown.find(b => b.num === m.num);
+                                        const hasData = summary && (summary.income > 0 || summary.expense > 0);
+                                        return (
+                                            <button
+                                                key={m.num}
+                                                type="button"
+                                                className={`ps-month-pill ${selectedMonth === m.num ? 'active' : ''} ${hasData ? 'has-data' : ''}`}
+                                                onClick={() => { setSelectedMonth(m.num); setConfirmResetMode(''); }}
+                                            >
+                                                <span>{m.short}</span>
+                                                {hasData && <span className="ps-month-dot"></span>}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
                             </div>
 
-                            <form onSubmit={addTransaction} className="ps-inline-form">
-                                <input
-                                    type="text"
-                                    placeholder="Description (e.g., Petrol refill, Freelance payout)"
-                                    value={txDesc}
-                                    onChange={(e) => setTxDesc(e.target.value)}
-                                    className="ps-field"
+                            <div className="ps-dist-grid">
+                                <DistributionPanel
+                                    title={`Income Management (${selectedMonthMeta.short} ${selectedYear})`}
+                                    subtitle={`Add and track every income source for ${selectedMonthMeta.name} ${selectedYear}.`}
+                                    tag="INCOME MANAGEMENT"
+                                    accent="green"
+                                    totalLabel={`INCOME (${selectedMonthMeta.short})`}
+                                    namePlaceholder="Income source (e.g., Salary, Freelance)"
+                                    emptyMessage={`$ ls ./income/${selectedMonthKey} — ₹0 recorded for ${selectedMonthMeta.name} ${selectedYear}.`}
+                                    items={monthIncomeItems}
+                                    onAdd={(name, amount) => addMonthlyEntry('income', name, amount)}
+                                    onUpdate={updateMonthlyEntry}
+                                    onDelete={deleteMonthlyEntry}
+                                    sortByAmount
+                                    topBadgeLabel="#1 TOP INCOME"
                                 />
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    placeholder="Amount (₹)"
-                                    value={txAmount}
-                                    onChange={(e) => setTxAmount(e.target.value)}
-                                    className="ps-field ps-field-sm"
+                                <DistributionPanel
+                                    title={`Expense Management (${selectedMonthMeta.short} ${selectedYear})`}
+                                    subtitle={`Ranked highest to lowest so you can instantly spot your most expense in ${selectedMonthMeta.name}.`}
+                                    tag="EXPENSE MANAGEMENT"
+                                    accent="red"
+                                    totalLabel={`EXPENSE (${selectedMonthMeta.short})`}
+                                    namePlaceholder="Expense item (e.g., Petrol, Food, Rent)"
+                                    emptyMessage={`$ ls ./expense/${selectedMonthKey} — ₹0 recorded for ${selectedMonthMeta.name} ${selectedYear}.`}
+                                    items={monthExpenseItems}
+                                    onAdd={(name, amount) => addMonthlyEntry('expense', name, amount)}
+                                    onUpdate={updateMonthlyEntry}
+                                    onDelete={deleteMonthlyEntry}
+                                    comparisonTotal={monthIncomeTotal}
+                                    comparisonLabel={`Net Monthly Savings (${selectedMonthMeta.short} Income − Expense):`}
+                                    sortByAmount
+                                    topBadgeLabel="#1 MOST EXPENSE"
                                 />
-                                <select value={txType} onChange={(e) => setTxType(e.target.value)} className="ps-field ps-field-sm">
-                                    <option value="expense">Expense</option>
-                                    <option value="income">Income</option>
-                                </select>
-                                <input
-                                    type="text"
-                                    list="ps-category-suggestions"
-                                    placeholder="Category (e.g., Petrol, Food, Rent)"
-                                    value={txCategory}
-                                    onChange={(e) => setTxCategory(e.target.value)}
-                                    className="ps-field ps-field-sm"
-                                />
-                                <datalist id="ps-category-suggestions">
-                                    <option value="Petrol" />
-                                    <option value="Food" />
-                                    <option value="Rent" />
-                                    <option value="Bills" />
-                                    <option value="Salary" />
-                                    <option value="Freelance" />
-                                    <option value="General" />
-                                </datalist>
-                                <button type="submit" className="btn-primary">+ ADD</button>
-                            </form>
-
-                            <div className="ps-filter-bar">
-                                {['all', 'income', 'expense'].map(f => (
-                                    <button
-                                        key={f}
-                                        className={`ps-chip ${txFilter === f ? 'active' : ''}`}
-                                        onClick={() => setTxFilter(f)}
-                                    >
-                                        {f.toUpperCase()}
-                                    </button>
-                                ))}
                             </div>
 
-                            {filteredTx.length === 0 ? (
-                                <p className="ps-empty-state">$ ls ./ledger — no transactions logged yet.</p>
-                            ) : (
-                                <div className="cert-output-container" style={{ overflowX: 'auto' }}>
+                            <div className="ps-ledger-divider">
+                                <span className="ps-dist-tag purple">YEARLY OVERVIEW // {selectedYear}</span>
+                                <h3 className="ps-dist-title" style={{ marginBottom: '1rem' }}>Month-by-Month Summary (Jan – Dec {selectedYear})</h3>
+                                <div className="cert-output-container" style={{ overflowX: 'auto', marginTop: 0 }}>
                                     <table className="cert-table">
                                         <thead>
                                             <tr>
-                                                <th>Date</th>
-                                                <th>Category</th>
-                                                <th>Description</th>
-                                                <th>Type</th>
-                                                <th>Amount</th>
-                                                <th>Actions</th>
+                                                <th>Month</th>
+                                                <th>Income</th>
+                                                <th>Expenses</th>
+                                                <th>Net</th>
+                                                <th>Most Expense</th>
+                                                <th>View</th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {filteredTx.map(tx => (
-                                                <tr key={tx.id} className="cert-row">
-                                                    <td style={{ color: '#94a3b8' }}>{tx.date}</td>
-                                                    {editingTxId === tx.id ? (
-                                                        <>
-                                                            <td>
-                                                                <input
-                                                                    type="text"
-                                                                    value={editTxCategory}
-                                                                    onChange={(e) => setEditTxCategory(e.target.value)}
-                                                                    className="ps-table-input"
-                                                                />
-                                                            </td>
-                                                            <td>
-                                                                <input
-                                                                    type="text"
-                                                                    value={editTxDesc}
-                                                                    onChange={(e) => setEditTxDesc(e.target.value)}
-                                                                    className="ps-table-input"
-                                                                />
-                                                            </td>
-                                                            <td>
-                                                                <select
-                                                                    value={editTxType}
-                                                                    onChange={(e) => setEditTxType(e.target.value)}
-                                                                    className="ps-table-input"
-                                                                >
-                                                                    <option value="expense">Expense</option>
-                                                                    <option value="income">Income</option>
-                                                                </select>
-                                                            </td>
-                                                            <td>
-                                                                <input
-                                                                    type="number"
-                                                                    step="0.01"
-                                                                    min="0"
-                                                                    value={editTxAmount}
-                                                                    onChange={(e) => setEditTxAmount(e.target.value)}
-                                                                    className="ps-table-input"
-                                                                />
-                                                            </td>
-                                                            <td className="ps-table-actions">
-                                                                <button type="button" className="ps-chip active" onClick={() => saveEditTransaction(tx.id)}>SAVE</button>
-                                                                <button type="button" className="ps-chip" onClick={() => setEditingTxId(null)}>CANCEL</button>
-                                                            </td>
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <td style={{ color: 'var(--accent-purple)' }}>[{tx.category}]</td>
-                                                            <td style={{ color: '#fff', fontWeight: '600' }}>{tx.desc}</td>
-                                                            <td style={{ color: tx.type === 'income' ? '#10b981' : '#f87171' }}>
-                                                                {tx.type.toUpperCase()}
-                                                            </td>
-                                                            <td style={{ color: tx.type === 'income' ? '#10b981' : 'var(--accent-cyan)', fontWeight: '700' }}>
-                                                                {tx.type === 'income' ? '+' : '-'}₹{tx.amount.toLocaleString('en-IN')}
-                                                            </td>
-                                                            <td className="ps-table-actions">
-                                                                <button type="button" className="ps-chip" onClick={() => startEditTransaction(tx)}>EDIT</button>
-                                                                <button type="button" className="ps-del-btn" onClick={() => deleteTransaction(tx.id)} title="Delete">×</button>
-                                                            </td>
-                                                        </>
-                                                    )}
+                                            {yearlyBreakdown.map(row => (
+                                                <tr
+                                                    key={row.key}
+                                                    className={`cert-row ${selectedMonth === row.num ? 'ps-month-row-active' : ''}`}
+                                                    style={{ cursor: 'pointer' }}
+                                                    onClick={() => setSelectedMonth(row.num)}
+                                                >
+                                                    <td style={{ color: selectedMonth === row.num ? 'var(--accent-cyan)' : '#fff', fontWeight: '700' }}>
+                                                        {row.name} {selectedYear}
+                                                    </td>
+                                                    <td style={{ color: row.income > 0 ? '#10b981' : '#94a3b8' }}>
+                                                        ₹{row.income.toLocaleString('en-IN')}
+                                                    </td>
+                                                    <td style={{ color: row.expense > 0 ? '#f87171' : '#94a3b8' }}>
+                                                        ₹{row.expense.toLocaleString('en-IN')}
+                                                    </td>
+                                                    <td style={{ color: row.net > 0 ? '#10b981' : row.net < 0 ? '#f87171' : '#94a3b8', fontWeight: '700' }}>
+                                                        {row.net < 0 ? '-' : ''}₹{Math.abs(row.net).toLocaleString('en-IN')}
+                                                    </td>
+                                                    <td style={{ color: row.topExpense ? 'var(--accent-purple)' : '#94a3b8' }}>
+                                                        {row.topExpense ? `${row.topExpense.desc} (₹${row.topExpense.amount.toLocaleString('en-IN')})` : '—'}
+                                                    </td>
+                                                    <td>
+                                                        <span className={`ps-chip ${selectedMonth === row.num ? 'active' : ''}`}>
+                                                            {selectedMonth === row.num ? 'ACTIVE' : 'OPEN'}
+                                                        </span>
+                                                    </td>
                                                 </tr>
                                             ))}
                                         </tbody>
                                     </table>
                                 </div>
-                            )}
+                            </div>
                         </div>
                     </section>
                 )}
