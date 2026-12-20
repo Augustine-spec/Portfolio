@@ -339,6 +339,7 @@ function DistributionPanel({
     comparisonLabel,
     sortByAmount = false,
     topBadgeLabel = '',
+    headerAction = null,
 }) {
     const [name, setName] = useState('');
     const [amount, setAmount] = useState('');
@@ -388,6 +389,7 @@ function DistributionPanel({
                     <span className={`ps-dist-tag ${accent}`}>{tag}</span>
                     <h3 className="ps-dist-title">{title}</h3>
                     <p className="ps-dist-subtitle">{subtitle}</p>
+                    {headerAction}
                 </div>
                 <div className="ps-dist-total-box">
                     <span className="ps-stat-label">{totalLabel}</span>
@@ -450,6 +452,7 @@ function DistributionPanel({
                                         <div className="ps-dist-row-top">
                                             <div className="ps-dist-name-wrap">
                                                 <span className="ps-dist-name">{item.name}</span>
+                                                {item.auto && <span className="ps-auto-badge">AUTO</span>}
                                                 {isTop && <span className={`ps-top-badge ${accent}`}>{topBadgeLabel}</span>}
                                             </div>
                                             <div className="ps-dist-row-right">
@@ -485,6 +488,219 @@ function DistributionPanel({
     );
 }
 
+function QuickCalculator() {
+    const [display, setDisplay] = useState('0');
+    const [storedValue, setStoredValue] = useState(null);
+    const [pendingOp, setPendingOp] = useState(null);
+    const [resetNext, setResetNext] = useState(false);
+    const [historyExpr, setHistoryExpr] = useState('');
+    const [copied, setCopied] = useState(false);
+
+    const formatResult = (num) => {
+        if (!Number.isFinite(num)) return 'Error';
+        const rounded = Math.round(num * 1e10) / 1e10;
+        return String(rounded);
+    };
+
+    const compute = (a, b, op) => {
+        switch (op) {
+            case '+': return a + b;
+            case '-': return a - b;
+            case '×': return a * b;
+            case '÷': return b === 0 ? NaN : a / b;
+            default: return b;
+        }
+    };
+
+    const handleDigit = (digit) => {
+        if (display === 'Error' || resetNext) {
+            setDisplay(digit);
+            setResetNext(false);
+            return;
+        }
+        setDisplay(display === '0' ? digit : display + digit);
+    };
+
+    const handleDecimal = () => {
+        if (display === 'Error' || resetNext) {
+            setDisplay('0.');
+            setResetNext(false);
+            return;
+        }
+        if (!display.includes('.')) {
+            setDisplay(`${display}.`);
+        }
+    };
+
+    const handleOperator = (op) => {
+        if (display === 'Error') return;
+        const current = parseFloat(display);
+        if (storedValue !== null && pendingOp && !resetNext) {
+            const result = compute(storedValue, current, pendingOp);
+            const formatted = formatResult(result);
+            setDisplay(formatted);
+            if (formatted === 'Error') {
+                setStoredValue(null);
+                setPendingOp(null);
+                setHistoryExpr('');
+                setResetNext(true);
+                return;
+            }
+            setStoredValue(result);
+            setHistoryExpr(`${formatted} ${op}`);
+        } else {
+            setStoredValue(current);
+            setHistoryExpr(`${formatResult(current)} ${op}`);
+        }
+        setPendingOp(op);
+        setResetNext(true);
+    };
+
+    const handleEquals = () => {
+        if (display === 'Error' || pendingOp === null || storedValue === null) return;
+        const current = parseFloat(display);
+        const result = compute(storedValue, current, pendingOp);
+        const formatted = formatResult(result);
+        setHistoryExpr(`${formatResult(storedValue)} ${pendingOp} ${formatResult(current)} =`);
+        setDisplay(formatted);
+        setStoredValue(null);
+        setPendingOp(null);
+        setResetNext(true);
+    };
+
+    const handleClear = () => {
+        setDisplay('0');
+        setStoredValue(null);
+        setPendingOp(null);
+        setResetNext(false);
+        setHistoryExpr('');
+    };
+
+    const handleBackspace = () => {
+        if (display === 'Error' || resetNext) {
+            setDisplay('0');
+            setResetNext(false);
+            return;
+        }
+        if (display.length <= 1 || (display.length === 2 && display.startsWith('-'))) {
+            setDisplay('0');
+        } else {
+            setDisplay(display.slice(0, -1));
+        }
+    };
+
+    const handlePercent = () => {
+        if (display === 'Error') return;
+        const current = parseFloat(display);
+        const value = storedValue !== null && (pendingOp === '+' || pendingOp === '-')
+            ? (storedValue * current) / 100
+            : current / 100;
+        setDisplay(formatResult(value));
+        setResetNext(false);
+    };
+
+    const handleToggleSign = () => {
+        if (display === 'Error' || display === '0') return;
+        setDisplay(display.startsWith('-') ? display.slice(1) : `-${display}`);
+    };
+
+    const handleCopy = async () => {
+        if (display === 'Error') return;
+        try {
+            await navigator.clipboard.writeText(display);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1400);
+        } catch {
+            // Clipboard permission ignored
+        }
+    };
+
+    const handleKeyDown = (e) => {
+        if (/^[0-9]$/.test(e.key)) {
+            e.preventDefault();
+            handleDigit(e.key);
+        } else if (e.key === '.') {
+            e.preventDefault();
+            handleDecimal();
+        } else if (e.key === '+') {
+            e.preventDefault();
+            handleOperator('+');
+        } else if (e.key === '-') {
+            e.preventDefault();
+            handleOperator('-');
+        } else if (e.key === '*') {
+            e.preventDefault();
+            handleOperator('×');
+        } else if (e.key === '/') {
+            e.preventDefault();
+            handleOperator('÷');
+        } else if (e.key === '%') {
+            e.preventDefault();
+            handlePercent();
+        } else if (e.key === 'Enter' || e.key === '=') {
+            e.preventDefault();
+            handleEquals();
+        } else if (e.key === 'Backspace') {
+            e.preventDefault();
+            handleBackspace();
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            handleClear();
+        }
+    };
+
+    return (
+        <div className="ps-ledger-divider">
+            <div className="glass-card cyan-border ps-calc-card" tabIndex={0} onKeyDown={handleKeyDown}>
+                <div className="ps-calc-info">
+                    <span className="ps-dist-tag cyan">UTILITY // QUICK ARITHMETIC</span>
+                    <h3 className="ps-dist-title">Calculator</h3>
+                    <p className="ps-dist-subtitle">
+                        Perform quick additions, subtractions, splits, or percentages before logging your monthly income &amp; expenses. Supports keyboard input too.
+                    </p>
+                    <div className="ps-calc-screen">
+                        <div className="ps-calc-expr">{historyExpr || '\u00A0'}</div>
+                        <div className="ps-calc-value" data-testid="calc-display">{display}</div>
+                    </div>
+                    <div className="ps-calc-meta-row">
+                        <button type="button" className="ps-chip" onClick={handleCopy}>
+                            {copied ? 'COPIED!' : 'COPY RESULT'}
+                        </button>
+                        <span className="ps-calc-hint">Keys: 0–9, + - * / %, Enter, Backspace, Esc</span>
+                    </div>
+                </div>
+
+                <div className="ps-calc-keypad" role="group" aria-label="Basic Calculator Keypad">
+                    <button type="button" className="ps-calc-key fn" onClick={handleClear}>C</button>
+                    <button type="button" className="ps-calc-key fn" onClick={handleBackspace}>⌫</button>
+                    <button type="button" className="ps-calc-key fn" onClick={handlePercent}>%</button>
+                    <button type="button" className={`ps-calc-key op ${pendingOp === '÷' && resetNext ? 'active' : ''}`} onClick={() => handleOperator('÷')}>÷</button>
+
+                    <button type="button" className="ps-calc-key" onClick={() => handleDigit('7')}>7</button>
+                    <button type="button" className="ps-calc-key" onClick={() => handleDigit('8')}>8</button>
+                    <button type="button" className="ps-calc-key" onClick={() => handleDigit('9')}>9</button>
+                    <button type="button" className={`ps-calc-key op ${pendingOp === '×' && resetNext ? 'active' : ''}`} onClick={() => handleOperator('×')}>×</button>
+
+                    <button type="button" className="ps-calc-key" onClick={() => handleDigit('4')}>4</button>
+                    <button type="button" className="ps-calc-key" onClick={() => handleDigit('5')}>5</button>
+                    <button type="button" className="ps-calc-key" onClick={() => handleDigit('6')}>6</button>
+                    <button type="button" className={`ps-calc-key op ${pendingOp === '-' && resetNext ? 'active' : ''}`} onClick={() => handleOperator('-')}>-</button>
+
+                    <button type="button" className="ps-calc-key" onClick={() => handleDigit('1')}>1</button>
+                    <button type="button" className="ps-calc-key" onClick={() => handleDigit('2')}>2</button>
+                    <button type="button" className="ps-calc-key" onClick={() => handleDigit('3')}>3</button>
+                    <button type="button" className={`ps-calc-key op ${pendingOp === '+' && resetNext ? 'active' : ''}`} onClick={() => handleOperator('+')}>+</button>
+
+                    <button type="button" className="ps-calc-key fn" onClick={handleToggleSign}>±</button>
+                    <button type="button" className="ps-calc-key" onClick={() => handleDigit('0')}>0</button>
+                    <button type="button" className="ps-calc-key" onClick={handleDecimal}>.</button>
+                    <button type="button" className="ps-calc-key eq" onClick={handleEquals}>=</button>
+                </div>
+            </div>
+        </div>
+    );
+}
+
 export function PersonalSpaceView({ vaultCode, onBack, onLock }) {
     const [activeModule, setActiveModule] = useState('overview');
 
@@ -502,6 +718,8 @@ export function PersonalSpaceView({ vaultCode, onBack, onLock }) {
     const [holdingsDist, setHoldingsDist] = useState(() => loadStoredList(STORAGE_KEYS.holdingsDist));
     const [expenseDist, setExpenseDist] = useState(() => loadStoredList(STORAGE_KEYS.expenseDist));
     const [transactions, setTransactions] = useState(() => loadStoredList(STORAGE_KEYS.transactions));
+    const [autoSyncDist2, setAutoSyncDist2] = useState(() => localStorage.getItem('ps_dist2_autosync_v1') !== '0');
+    const [autoSyncNotice, setAutoSyncNotice] = useState('');
 
     // Gallery state
     const [photos, setPhotos] = useState(() => loadStoredList(STORAGE_KEYS.photos));
@@ -714,10 +932,10 @@ export function PersonalSpaceView({ vaultCode, onBack, onLock }) {
     const monthTransactions = transactions.filter(t => getTxMonthKey(t) === selectedMonthKey);
     const monthIncomeItems = monthTransactions
         .filter(t => t.type === 'income')
-        .map(t => ({ id: t.id, name: t.desc || t.category || 'Income', amount: t.amount }));
+        .map(t => ({ id: t.id, name: t.desc || t.category || 'Income', amount: t.amount, auto: t.source === 'dist2-auto' }));
     const monthExpenseItems = monthTransactions
         .filter(t => t.type === 'expense')
-        .map(t => ({ id: t.id, name: t.desc || t.category || 'Expense', amount: t.amount }));
+        .map(t => ({ id: t.id, name: t.desc || t.category || 'Expense', amount: t.amount, auto: t.source === 'dist2-auto' }));
 
     const monthIncomeTotal = monthIncomeItems.reduce((acc, item) => acc + item.amount, 0);
     const monthExpenseTotal = monthExpenseItems.reduce((acc, item) => acc + item.amount, 0);
@@ -755,14 +973,77 @@ export function PersonalSpaceView({ vaultCode, onBack, onLock }) {
         commitVaultUpdate({ holdingsDist: holdingsDist.filter(item => item.id !== id) });
     };
 
+    const buildMonthlyTransaction = (type, name, amount, source = 'manual') => {
+        const current = getDefaultYearMonth();
+        const isCurrentMonth = selectedMonthKey === `${current.year}-${current.month}`;
+        const dateStr = isCurrentMonth ? new Date().toISOString().slice(0, 10) : `${selectedMonthKey}-01`;
+        return {
+            id: Date.now() + Math.floor(Math.random() * 1000),
+            desc: name,
+            amount,
+            type,
+            category: name,
+            month: selectedMonthKey,
+            date: dateStr,
+            source,
+        };
+    };
+
+    const toggleAutoSyncDist2 = () => {
+        setAutoSyncDist2(prev => {
+            const next = !prev;
+            try {
+                localStorage.setItem('ps_dist2_autosync_v1', next ? '1' : '0');
+            } catch {
+                // Ignore storage failure
+            }
+            if (!next) setAutoSyncNotice('');
+            return next;
+        });
+    };
+
     const addExpenseDist = (name, amount) => {
-        commitVaultUpdate({ expenseDist: [...expenseDist, { id: Date.now(), name, amount }] });
+        const nextDist = [...expenseDist, { id: Date.now(), name, amount }];
+        if (autoSyncDist2 && amount > 0) {
+            const autoTx = buildMonthlyTransaction('income', name, amount, 'dist2-auto');
+            commitVaultUpdate({
+                expenseDist: nextDist,
+                transactions: [autoTx, ...transactions],
+            });
+            setAutoSyncNotice(`Auto-logged +₹${amount.toLocaleString('en-IN')} to Income (${name}) for ${selectedMonthMeta.short} ${selectedYear}`);
+        } else {
+            commitVaultUpdate({ expenseDist: nextDist });
+        }
     };
 
     const updateExpenseDist = (id, name, amount) => {
-        commitVaultUpdate({
-            expenseDist: expenseDist.map(item => item.id === id ? { ...item, name, amount } : item),
-        });
+        const prevItem = expenseDist.find(item => item.id === id);
+        const nextDist = expenseDist.map(item => item.id === id ? { ...item, name, amount } : item);
+
+        if (autoSyncDist2 && prevItem) {
+            const diff = Math.round((amount - prevItem.amount) * 100) / 100;
+            if (diff > 0) {
+                const autoTx = buildMonthlyTransaction('income', name, diff, 'dist2-auto');
+                commitVaultUpdate({
+                    expenseDist: nextDist,
+                    transactions: [autoTx, ...transactions],
+                });
+                setAutoSyncNotice(`Auto-logged +₹${diff.toLocaleString('en-IN')} to Income (${name}) for ${selectedMonthMeta.short} ${selectedYear}`);
+                return;
+            }
+            if (diff < 0) {
+                const spent = Math.abs(diff);
+                const autoTx = buildMonthlyTransaction('expense', name, spent, 'dist2-auto');
+                commitVaultUpdate({
+                    expenseDist: nextDist,
+                    transactions: [autoTx, ...transactions],
+                });
+                setAutoSyncNotice(`Auto-logged -₹${spent.toLocaleString('en-IN')} to Expense (${name}) for ${selectedMonthMeta.short} ${selectedYear}`);
+                return;
+            }
+        }
+
+        commitVaultUpdate({ expenseDist: nextDist });
     };
 
     const deleteExpenseDist = (id) => {
@@ -770,19 +1051,8 @@ export function PersonalSpaceView({ vaultCode, onBack, onLock }) {
     };
 
     const addMonthlyEntry = (type, name, amount) => {
-        const current = getDefaultYearMonth();
-        const isCurrentMonth = selectedMonthKey === `${current.year}-${current.month}`;
-        const dateStr = isCurrentMonth ? new Date().toISOString().slice(0, 10) : `${selectedMonthKey}-01`;
         commitVaultUpdate({
-            transactions: [{
-                id: Date.now(),
-                desc: name,
-                amount,
-                type,
-                category: name,
-                month: selectedMonthKey,
-                date: dateStr,
-            }, ...transactions],
+            transactions: [buildMonthlyTransaction(type, name, amount, 'manual'), ...transactions],
         });
     };
 
@@ -1107,8 +1377,23 @@ export function PersonalSpaceView({ vaultCode, onBack, onLock }) {
                                     onUpdate={updateExpenseDist}
                                     onDelete={deleteExpenseDist}
                                     comparisonTotal={totalHoldings}
+                                    headerAction={(
+                                        <div className="ps-autosync-wrap">
+                                            <button
+                                                type="button"
+                                                className={`ps-chip ${autoSyncDist2 ? 'active' : ''}`}
+                                                onClick={toggleAutoSyncDist2}
+                                                title="When ON: adding an item logs Income; lowering its amount logs Expense; raising its amount logs Income."
+                                            >
+                                                AUTO-LOG INCOME/EXPENSE: {autoSyncDist2 ? 'ON' : 'OFF'}
+                                            </button>
+                                            {autoSyncNotice && <span className="ps-autosync-note">{autoSyncNotice}</span>}
+                                        </div>
+                                    )}
                                 />
                             </div>
+
+                            <QuickCalculator />
 
                             <div className="ps-ledger-divider">
                                 <div className="ps-month-bar-header">
